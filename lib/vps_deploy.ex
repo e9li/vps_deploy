@@ -71,7 +71,7 @@ defmodule VpsDeploy do
     sudo systemctl stop #{service_name} || true
 
     echo "Running migrations..."
-    set -a && source #{deploy_dir}/.env && set +a
+    export $(grep -v '^#' #{deploy_dir}/.env | xargs)
     _build/prod/rel/#{app_name}/bin/#{app_name} eval "#{Macro.camelize(app_name)}.Release.migrate"
 
     echo "Starting service..."
