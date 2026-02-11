@@ -62,20 +62,17 @@ defmodule Mix.Tasks.Deploy do
   end
 
   defp remote_build(config) do
-    run_cmd(
-      "ssh",
-      ["-t", "#{config.vps_user}@#{config.vps_host}", "bash", "-s"],
-      input: config.remote_script
-    )
+    run_cmd("ssh", [
+      "-t",
+      "#{config.vps_user}@#{config.vps_host}",
+      "bash",
+      "-c",
+      config.remote_script
+    ])
   end
 
-  defp run_cmd(cmd, args, opts \\ []) do
-    {input, _opts} = Keyword.pop(opts, :input)
-
-    cmd_opts = [into: IO.stream(:stdio, :line), stderr_to_stdout: true]
-    cmd_opts = if input, do: [{:stdin, input} | cmd_opts], else: cmd_opts
-
-    case System.cmd(cmd, args, cmd_opts) do
+  defp run_cmd(cmd, args) do
+    case System.cmd(cmd, args, into: IO.stream(:stdio, :line), stderr_to_stdout: true) do
       {_, 0} -> :ok
       {_, exit_code} -> Mix.raise("Command `#{cmd}` failed with exit code #{exit_code}")
     end
