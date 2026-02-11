@@ -64,8 +64,6 @@ defmodule Mix.Tasks.Deploy do
   defp remote_build(config) do
     run_cmd("ssh", [
       "#{config.vps_user}@#{config.vps_host}",
-      "bash",
-      "-c",
       config.remote_script
     ])
   end
