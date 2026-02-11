@@ -1,0 +1,94 @@
+defmodule VpsDeploy do
+  @moduledoc """
+  Simple VPS deployment for Phoenix applications via rsync + SSH.
+
+  ## Configuration
+
+  Add to your `config/config.exs`:
+
+      config :vps_deploy,
+        app_name: "my_app",
+        service_name: "my-app",
+        vps_user: "deploy",
+        vps_host: "1.2.3.4",
+        deploy_dir: "/home/deploy/www/my_app",
+        excludes: ~w(.git _build deps .env),
+        remote_script: "..." # optional, overrides the default Phoenix build script
+
+  Environment variables `VPS_USER` and `VPS_HOST` override config values at runtime.
+  """
+
+  @default_excludes ~w(
+    .expert _build deps docs .git .hex .mix .env
+    erl_crash.dump scripts .DS_Store
+    priv/static/files priv/static/uploads priv/uploads
+    AGENTS.md
+  )
+
+  def config do
+    app_name = get(:app_name) || raise "vps_deploy: :app_name is required. Run `mix deploy.init`."
+    service_name = get(:service_name) || "#{app_name}-app"
+    vps_user = System.get_env("VPS_USER") || get(:vps_user) || app_name
+    vps_host = System.get_env("VPS_HOST") || get(:vps_host) || raise "vps_deploy: :vps_host is required. Run `mix deploy.init`."
+    deploy_dir = get(:deploy_dir) || "/home/#{vps_user}/www/#{app_name}"
+    excludes = get(:excludes) || @default_excludes
+    remote_script = get(:remote_script) || default_remote_script(app_name, service_name, deploy_dir)
+
+    %{
+      app_name: app_name,
+      service_name: service_name,
+      vps_user: vps_user,
+      vps_host: vps_host,
+      deploy_dir: deploy_dir,
+      excludes: excludes,
+      remote_script: remote_script
+    }
+  end
+
+  def default_excludes, do: @default_excludes
+
+  def default_remote_script(app_name, service_name, deploy_dir) do
+    """
+    set -e
+    cd #{deploy_dir}
+
+    echo "Fetching dependencies..."
+    mix deps.get --only prod
+
+    echo "Installing/Updating Tailwind CLI..."
+    MIX_ENV=prod mix tailwind.install
+
+    echo "Compiling..."
+    MIX_ENV=prod mix compile
+
+    echo "Building assets..."
+    MIX_ENV=prod mix assets.deploy
+
+    echo "Creating release..."
+    MIX_ENV=prod mix release --overwrite
+
+    echo "Stopping service..."
+    sudo systemctl stop #{service_name} || true
+
+    echo "Running migrations..."
+    set -a && source #{deploy_dir}/.env && set +a
+    _build/prod/rel/#{app_name}/bin/#{app_name} eval "#{Macro.camelize(app_name)}.Release.migrate"
+
+    echo "Starting service..."
+    sudo systemctl start #{service_name}
+
+    echo "Checking service..."
+    sleep 2
+    if sudo systemctl is-active --quiet #{service_name}; then
+        echo "Service is running!"
+    else
+        echo "Warning: Service may not have started correctly"
+        sudo systemctl status #{service_name} --no-pager || true
+    fi
+    """
+  end
+
+  defp get(key) do
+    Application.get_env(:vps_deploy, key)
+  end
+end

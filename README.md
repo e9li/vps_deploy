@@ -1,0 +1,132 @@
+# VpsDeploy
+
+Simple VPS deployment for Phoenix applications via rsync + SSH.
+
+Syncs your source code to a server, builds a release remotely, and restarts the systemd service — all with `mix deploy`.
+
+## Installation
+
+Add `vps_deploy` to your dependencies in `mix.exs`:
+
+```elixir
+defp deps do
+  [
+    {:vps_deploy, path: "../vps_deploy", only: :dev}
+  ]
+end
+```
+
+Then fetch:
+
+```bash
+mix deps.get
+```
+
+## Setup
+
+Run the interactive setup to generate your configuration:
+
+```bash
+mix deploy.init
+```
+
+This will ask you for:
+
+- **App name** — your application name (e.g. `my_app`)
+- **Service name** — systemd service name (e.g. `my-app`)
+- **VPS user** — SSH user on the server
+- **VPS host** — server IP or domain
+- **Deploy directory** — where the app lives on the server
+- **Excludes** — files/directories to skip during rsync
+
+The configuration is written to your `config/config.exs`.
+
+## Manual Configuration
+
+You can also add the configuration manually:
+
+```elixir
+# config/config.exs
+config :vps_deploy,
+  app_name: "my_app",
+  service_name: "my-app",
+  vps_user: "deploy",
+  vps_host: "1.2.3.4",
+  deploy_dir: "/home/deploy/www/my_app"
+```
+
+### Options
+
+| Option | Required | Default | Description |
+|---|---|---|---|
+| `app_name` | yes | — | Application name |
+| `service_name` | no | `"{app_name}-app"` | Systemd service name |
+| `vps_user` | no | `app_name` | SSH user |
+| `vps_host` | yes | — | Server IP or hostname |
+| `deploy_dir` | no | `"/home/{vps_user}/www/{app_name}"` | Remote deploy path |
+| `excludes` | no | see defaults below | Files/dirs to exclude from rsync |
+| `remote_script` | no | Phoenix build script | Custom remote build script |
+
+### Environment Variable Overrides
+
+`VPS_USER` and `VPS_HOST` override config values at runtime:
+
+```bash
+VPS_HOST=staging.example.com mix deploy
+```
+
+### Default Excludes
+
+```
+.expert _build deps docs .git .hex .mix .env
+erl_crash.dump scripts .DS_Store
+priv/static/files priv/static/uploads priv/uploads
+AGENTS.md
+```
+
+Override by setting `excludes` in your config.
+
+## Deploying
+
+```bash
+mix deploy
+```
+
+This will:
+
+1. **rsync** your source code to the server (excluding configured paths)
+2. **SSH** into the server and run the build pipeline:
+   - `mix deps.get --only prod`
+   - `MIX_ENV=prod mix tailwind.install`
+   - `MIX_ENV=prod mix compile`
+   - `MIX_ENV=prod mix assets.deploy`
+   - `MIX_ENV=prod mix release --overwrite`
+   - Stop the systemd service
+   - Run migrations
+   - Start the systemd service
+   - Health check
+
+## Custom Build Script
+
+If your project has a different build pipeline, override `remote_script`:
+
+```elixir
+config :vps_deploy,
+  app_name: "my_app",
+  vps_host: "1.2.3.4",
+  remote_script: """
+  set -e
+  cd /home/deploy/www/my_app
+  mix deps.get --only prod
+  MIX_ENV=prod mix compile
+  MIX_ENV=prod mix release --overwrite
+  sudo systemctl restart my-app
+  """
+```
+
+## Server Prerequisites
+
+- Elixir and Erlang installed on the server
+- A systemd service configured for your app
+- SSH key-based authentication
+- A `.env` file at the deploy directory with runtime environment variables
