@@ -96,6 +96,7 @@ This will:
 
 1. **rsync** your source code to the server (excluding configured paths)
 2. **SSH** into the server and run the build pipeline:
+   - `rm -f mix.lock`
    - `mix deps.get --only prod`
    - `MIX_ENV=prod mix tailwind.install`
    - `MIX_ENV=prod mix compile`
@@ -117,6 +118,7 @@ config :vps_deploy,
   remote_script: """
   set -e
   cd /home/deploy/www/my_app
+  rm -f mix.lock
   mix deps.get --only prod
   MIX_ENV=prod mix compile
   MIX_ENV=prod mix release --overwrite

@@ -2,5 +2,15 @@
 /deps/
 *.beam
 *.ez
-.elixir_ls/
-.expert/
+
+mix.lock
+
+# MAC OS
+*.DS_Store
+
+
+/.elixir-ls/
+/.elixir-ls/*
+
+/.expert/
+/.expert/*
