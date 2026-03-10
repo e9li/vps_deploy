@@ -29,10 +29,16 @@ defmodule VpsDeploy do
     app_name = get(:app_name) || raise "vps_deploy: :app_name is required. Run `mix deploy.init`."
     service_name = get(:service_name) || "#{app_name}-app"
     vps_user = System.get_env("VPS_USER") || get(:vps_user) || app_name
-    vps_host = System.get_env("VPS_HOST") || get(:vps_host) || raise "vps_deploy: :vps_host is required. Run `mix deploy.init`."
+
+    vps_host =
+      System.get_env("VPS_HOST") || get(:vps_host) ||
+        raise "vps_deploy: :vps_host is required. Run `mix deploy.init`."
+
     deploy_dir = get(:deploy_dir) || "/home/#{vps_user}/www/#{app_name}"
     excludes = get(:excludes) || @default_excludes
-    remote_script = get(:remote_script) || default_remote_script(app_name, service_name, deploy_dir)
+
+    remote_script =
+      get(:remote_script) || default_remote_script(app_name, service_name, deploy_dir)
 
     %{
       app_name: app_name,
@@ -51,6 +57,9 @@ defmodule VpsDeploy do
     """
     set -e
     cd #{deploy_dir}
+
+    echo "Delete mix.lock..."
+    rm -f mix.lock
 
     echo "Fetching dependencies..."
     mix deps.get --only prod
