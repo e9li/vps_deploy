@@ -83,12 +83,24 @@ defmodule Mix.Tasks.Deploy.Setup do
   end
 
   defp run_ssh_setup(ssh_user, vps_host, script) do
-    case System.cmd("ssh", ["-t", "#{ssh_user}@#{vps_host}", script],
-           into: IO.stream(:stdio, :line),
-           stderr_to_stdout: true
-         ) do
-      {_, 0} -> :ok
-      {_, exit_code} -> {:error, exit_code}
+    # Write script to a local temp file, SCP it to the server, then SSH -t to run it.
+    # This avoids quoting issues and ensures a real TTY for the sudo password prompt.
+    tmp = Path.join(System.tmp_dir!(), "vps_deploy_setup_#{System.unique_integer([:positive])}.sh")
+    remote_tmp = "/tmp/vps_deploy_setup.sh"
+    File.write!(tmp, script)
+
+    scp_exit = Mix.shell().cmd("scp #{tmp} #{ssh_user}@#{vps_host}:#{remote_tmp}")
+    File.rm!(tmp)
+
+    if scp_exit != 0 do
+      {:error, scp_exit}
+    else
+      ssh_exit =
+        Mix.shell().cmd(
+          "ssh -t #{ssh_user}@#{vps_host} 'bash #{remote_tmp}; rm -f #{remote_tmp}'"
+        )
+
+      if ssh_exit == 0, do: :ok, else: {:error, ssh_exit}
     end
   end
 end
