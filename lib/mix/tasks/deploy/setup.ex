@@ -84,10 +84,8 @@ defmodule Mix.Tasks.Deploy.Setup do
 
   defp prompt_password(prompt) do
     IO.write(prompt)
-    # Use bash read -sp to hide password input, reading directly from /dev/tty
-    {password, 0} = System.cmd("bash", ["-c", ~s(read -sp '' pass < /dev/tty && echo "$pass")])
-    IO.puts("")
-    String.trim(password)
+    password = :io.get_password() |> to_string() |> String.trim()
+    password
   end
 
   defp run_ssh_setup(ssh_user, vps_host, script) do
