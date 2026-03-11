@@ -97,18 +97,14 @@ defmodule Mix.Tasks.Deploy.Setup do
       {:error, scp_exit}
     else
       # Prompt for sudo password, then pipe it via sudo -S so the script runs as root
-      # Mix.shell().info([
-      #   IO.ANSI.yellow(),
-      #   "Note: your password input may be visible (one-time setup only)\n",
-      #   IO.ANSI.reset()
-      # ])
+      Mix.shell().info([
+        IO.ANSI.yellow(),
+        "Note: your password input may be visible (one-time setup only)\n",
+        IO.ANSI.reset()
+      ])
 
-      # password = Mix.shell().prompt("[sudo] password for #{ssh_user}@#{vps_host}:") |> String.trim()
-
-      IO.write("[sudo] password for #{ssh_user}@#{vps_host}: ")
-      {password, 0} = System.cmd("bash", ["-c", "read -s password < /dev/tty && echo $password"])
-      password = String.trim(password)
-      IO.puts("")
+      password =
+        Mix.shell().prompt("[sudo] password for #{ssh_user}@#{vps_host}:") |> String.trim()
 
       # Write password to a temp file (keeps it out of command line args / ps output)
       pass_file =
