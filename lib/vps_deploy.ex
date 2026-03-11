@@ -74,12 +74,10 @@ defmodule VpsDeploy do
     cd #{deploy_dir}
 
     echo "Checking sudo access..."
-    if ! sudo -n systemctl is-active #{service_name} 2>/dev/null; then
-        if ! sudo -n systemctl status #{service_name} 2>/dev/null; then
-            echo "ERROR: Passwordless sudo is not configured for this user."
-            echo "Run 'mix deploy.setup' to configure it."
-            exit 1
-        fi
+    if sudo -n systemctl is-active #{service_name} 2>&1 | grep -qi "password"; then
+        echo "ERROR: Passwordless sudo is not configured for this user."
+        echo "Run 'mix deploy.setup' to configure it."
+        exit 1
     fi
 
     echo "Delete mix.lock..."

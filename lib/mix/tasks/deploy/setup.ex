@@ -11,8 +11,8 @@ defmodule Mix.Tasks.Deploy.Setup do
 
       mix deploy.setup
 
-  The setup script is uploaded to the server, then you are given an SSH command
-  to run in your terminal. Sudo will prompt for the password securely.
+  You will be prompted for the sudo password on the server once during setup.
+  After that, `mix deploy` will work without password prompts.
 
   ## Options
 
@@ -47,41 +47,28 @@ defmodule Mix.Tasks.Deploy.Setup do
 
     if Mix.shell().yes?("Proceed?") do
       setup_script = VpsDeploy.sudoers_setup_script(config.vps_user, config.service_name)
-      remote_tmp = "/tmp/vps_deploy_setup.sh"
-
-      # Upload the setup script to the server
-      Mix.shell().info([
-        IO.ANSI.blue(), "==> ", IO.ANSI.reset(),
-        "Uploading setup script to #{config.vps_host}..."
-      ])
-
-      tmp = Path.join(System.tmp_dir!(), "vps_deploy_setup_#{System.unique_integer([:positive])}.sh")
-      File.write!(tmp, setup_script)
-      scp_exit = Mix.shell().cmd("scp #{tmp} #{ssh_user}@#{vps_host(config)}:#{remote_tmp}")
-      File.rm!(tmp)
-
-      if scp_exit != 0 do
-        Mix.raise("Failed to upload setup script. Check your SSH connection.")
-      end
-
-      # Ask the user to run the command themselves — sudo handles password securely
-      ssh_cmd = "ssh -t #{ssh_user}@#{vps_host(config)} 'sudo bash #{remote_tmp} && rm -f #{remote_tmp}'"
 
       Mix.shell().info([
-        "\n",
-        IO.ANSI.yellow(),
-        "Run this command in your terminal:\n\n",
+        IO.ANSI.blue(),
+        "==> ",
         IO.ANSI.reset(),
-        "  #{ssh_cmd}\n\n"
+        "Uploading setup script..."
       ])
 
-      Mix.shell().prompt("Press Enter when done:")
+      case run_ssh_setup(ssh_user, config.vps_host, setup_script) do
+        :ok ->
+          Mix.shell().info([
+            IO.ANSI.green(),
+            "\n✓ Passwordless sudo configured! You can now run: mix deploy",
+            IO.ANSI.reset()
+          ])
 
-      Mix.shell().info([
-        IO.ANSI.green(),
-        "✓ Setup complete! You can now run: mix deploy",
-        IO.ANSI.reset()
-      ])
+        {:error, exit_code} ->
+          Mix.raise(
+            "Setup failed (exit code #{exit_code}). " <>
+              "Make sure #{ssh_user} has sudo access on #{config.vps_host}."
+          )
+      end
     else
       Mix.shell().info("Aborted.")
     end
@@ -95,5 +82,41 @@ defmodule Mix.Tasks.Deploy.Setup do
     if input == "", do: default_user, else: input
   end
 
-  defp vps_host(config), do: config.vps_host
+  defp run_ssh_setup(ssh_user, vps_host, script) do
+    # SCP the setup script to the server
+    tmp = Path.join(System.tmp_dir!(), "vps_deploy_setup_#{System.unique_integer([:positive])}.sh")
+    remote_tmp = "/tmp/vps_deploy_setup.sh"
+    File.write!(tmp, script)
+
+    scp_exit = Mix.shell().cmd("scp #{tmp} #{ssh_user}@#{vps_host}:#{remote_tmp}")
+    File.rm!(tmp)
+
+    if scp_exit != 0 do
+      {:error, scp_exit}
+    else
+      # Prompt for sudo password, then pipe it via sudo -S so the script runs as root
+      Mix.shell().info([
+        IO.ANSI.yellow(),
+        "Note: your password input may be visible (one-time setup only)\n",
+        IO.ANSI.reset()
+      ])
+
+      password = Mix.shell().prompt("[sudo] password for #{ssh_user}@#{vps_host}:") |> String.trim()
+
+      # Write password to a temp file (keeps it out of command line args / ps output)
+      pass_file = Path.join(System.tmp_dir!(), ".vps_deploy_pass_#{System.unique_integer([:positive])}")
+      File.write!(pass_file, password <> "\n")
+      File.chmod!(pass_file, 0o600)
+
+      ssh_exit =
+        Mix.shell().cmd(
+          "cat #{pass_file} | ssh #{ssh_user}@#{vps_host} " <>
+            "'sudo -S bash #{remote_tmp} 2>&1; EXIT=$?; rm -f #{remote_tmp}; exit $EXIT'"
+        )
+
+      File.rm!(pass_file)
+
+      if ssh_exit == 0, do: :ok, else: {:error, ssh_exit}
+    end
+  end
 end
