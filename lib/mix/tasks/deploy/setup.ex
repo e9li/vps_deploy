@@ -82,6 +82,27 @@ defmodule Mix.Tasks.Deploy.Setup do
     if input == "", do: default_user, else: input
   end
 
+  defp prompt_password(prompt) do
+    pid = spawn_link(fn -> password_loop(prompt) end)
+    ref = make_ref()
+    password = IO.gets("#{prompt} ")
+    send(pid, {:done, self(), ref})
+    receive do: ({:done, ^pid, ^ref} -> :ok)
+    String.trim(password)
+  end
+
+  defp password_loop(prompt) do
+    receive do
+      {:done, parent, ref} ->
+        send(parent, {:done, self(), ref})
+        IO.write(:standard_error, "\e[2K\r")
+    after
+      1 ->
+        IO.write(:standard_error, "\e[2K\r#{prompt} ")
+        password_loop(prompt)
+    end
+  end
+
   defp run_ssh_setup(ssh_user, vps_host, script) do
     # SCP the setup script to the server
     tmp =
@@ -96,15 +117,8 @@ defmodule Mix.Tasks.Deploy.Setup do
     if scp_exit != 0 do
       {:error, scp_exit}
     else
-      # Prompt for sudo password, then pipe it via sudo -S so the script runs as root
-      Mix.shell().info([
-        IO.ANSI.yellow(),
-        "Note: your password input may be visible (one-time setup only)\n",
-        IO.ANSI.reset()
-      ])
-
-      password =
-        Mix.shell().prompt("[sudo] password for #{ssh_user}@#{vps_host}:") |> String.trim()
+      # Prompt for sudo password (hidden input), then pipe it via sudo -S
+      password = prompt_password("[sudo] password for #{ssh_user}@#{vps_host}:")
 
       # Write password to a temp file (keeps it out of command line args / ps output)
       pass_file =

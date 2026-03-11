@@ -1,4 +1,4 @@
-# VpsDeploy
+# VPS deploy
 
 Simple VPS deployment for Phoenix applications via rsync + SSH.
 
