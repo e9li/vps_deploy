@@ -73,7 +73,8 @@ defmodule Mix.Tasks.Deploy.Init do
     if Mix.shell().yes?("Write this configuration to config/config.exs?") do
       write_config(app_name, service_name, vps_user, vps_host, deploy_dir, use_database, excludes)
       Mix.shell().info([IO.ANSI.green(), "\n✓ Configuration written to config/config.exs", IO.ANSI.reset()])
-      Mix.shell().info("  You can now deploy with: mix deploy\n")
+      Mix.shell().info("  You can now deploy with: mix deploy")
+      Mix.shell().info("  First time? Run: mix deploy.setup  (configures passwordless sudo on the server)\n")
     else
       Mix.shell().info("\nAborted. You can run `mix deploy.init` again or add config manually.\n")
     end

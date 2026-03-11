@@ -73,6 +73,13 @@ defmodule VpsDeploy do
     set -e
     cd #{deploy_dir}
 
+    echo "Checking sudo access..."
+    if ! sudo -n true 2>/dev/null; then
+        echo "ERROR: Passwordless sudo is not configured for this user."
+        echo "Run 'mix deploy.setup' to configure it."
+        exit 1
+    fi
+
     echo "Delete mix.lock..."
     rm -f mix.lock
 
@@ -105,6 +112,42 @@ defmodule VpsDeploy do
         sudo systemctl status #{service_name} --no-pager || true
     fi
     """
+  end
+
+  def sudoers_setup_script(deploy_user, service_name, sudoers_file \\ nil) do
+    sudoers_file = sudoers_file || "/etc/sudoers.d/#{service_name}"
+
+    "set -e\n" <>
+      "SYSTEMCTL=$(which systemctl)\n" <>
+      "TEMP_FILE=$(mktemp)\n" <>
+      "cat > \"$TEMP_FILE\" << SUDOERS\n" <>
+      "#{deploy_user} ALL=(root) NOPASSWD: $SYSTEMCTL stop #{service_name}\n" <>
+      "#{deploy_user} ALL=(root) NOPASSWD: $SYSTEMCTL start #{service_name}\n" <>
+      "#{deploy_user} ALL=(root) NOPASSWD: $SYSTEMCTL restart #{service_name}\n" <>
+      "#{deploy_user} ALL=(root) NOPASSWD: $SYSTEMCTL status #{service_name}\n" <>
+      "#{deploy_user} ALL=(root) NOPASSWD: $SYSTEMCTL status #{service_name} --no-pager\n" <>
+      "#{deploy_user} ALL=(root) NOPASSWD: $SYSTEMCTL is-active #{service_name}\n" <>
+      "#{deploy_user} ALL=(root) NOPASSWD: $SYSTEMCTL is-active --quiet #{service_name}\n" <>
+      "SUDOERS\n" <>
+      "\n" <>
+      "if sudo visudo -cf \"$TEMP_FILE\"; then\n" <>
+      " sudo cp \"$TEMP_FILE\" #{sudoers_file}\n" <>
+      " sudo chmod 0440 #{sudoers_file}\n" <>
+      " echo \"Sudoers file installed at #{sudoers_file}\"\n" <>
+      "else\n" <>
+      " echo \"ERROR: Invalid sudoers syntax, aborting\"\n" <>
+      " rm -f \"$TEMP_FILE\"\n" <>
+      " exit 1\n" <>
+      "fi\n" <>
+      "\n" <>
+      "rm -f \"$TEMP_FILE\"\n" <>
+      "\n" <>
+      "echo \"Verifying passwordless sudo...\"\n" <>
+      "if sudo -n $SYSTEMCTL is-active #{service_name} 2>/dev/null || sudo -n true 2>/dev/null; then\n" <>
+      " echo \"Passwordless sudo is working!\"\n" <>
+      "else\n" <>
+      " echo \"WARNING: Verification failed. Check sudoers configuration.\"\n" <>
+      "fi\n"
   end
 
   defp get(key) do

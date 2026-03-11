@@ -89,6 +89,49 @@ AGENTS.md
 
 Override by setting `excludes` in your config.
 
+## Server Setup (first time)
+
+Before your first deploy, configure passwordless sudo for systemctl commands:
+
+```bash
+mix deploy.setup
+```
+
+This SSHs into your server and creates a sudoers rule so the deploy user can stop/start/restart the application service without a password prompt. You'll be asked for the sudo password once during setup.
+
+If the deploy user doesn't have sudo access yet, specify a user that does:
+
+```bash
+mix deploy.setup --ssh-user root
+```
+
+### Existing projects
+
+If you have projects already deployed before this update, update the dependency and run setup:
+
+```bash
+mix deps.update vps_deploy
+mix deploy.setup
+```
+
+Or configure sudoers manually on the server:
+
+```bash
+sudo visudo -f /etc/sudoers.d/YOUR-SERVICE-NAME
+```
+
+Add these lines (replace `deploy` with your user and `my-app` with your service name):
+
+```
+deploy ALL=(root) NOPASSWD: /usr/bin/systemctl stop my-app
+deploy ALL=(root) NOPASSWD: /usr/bin/systemctl start my-app
+deploy ALL=(root) NOPASSWD: /usr/bin/systemctl restart my-app
+deploy ALL=(root) NOPASSWD: /usr/bin/systemctl status my-app
+deploy ALL=(root) NOPASSWD: /usr/bin/systemctl status my-app --no-pager
+deploy ALL=(root) NOPASSWD: /usr/bin/systemctl is-active my-app
+deploy ALL=(root) NOPASSWD: /usr/bin/systemctl is-active --quiet my-app
+```
+
 ## Deploying
 
 ```bash
@@ -134,4 +177,5 @@ config :vps_deploy,
 - Elixir and Erlang installed on the server
 - A systemd service configured for your app
 - SSH key-based authentication
+- Passwordless sudo for systemctl commands (run `mix deploy.setup`)
 - A `.env` file at the deploy directory with runtime environment variables

@@ -70,8 +70,22 @@ defmodule Mix.Tasks.Deploy do
 
   defp run_cmd(cmd, args) do
     case System.cmd(cmd, args, into: IO.stream(:stdio, :line), stderr_to_stdout: true) do
-      {_, 0} -> :ok
-      {_, exit_code} -> Mix.raise("Command `#{cmd}` failed with exit code #{exit_code}")
+      {_, 0} ->
+        :ok
+
+      {_, exit_code} ->
+        if cmd == "ssh" do
+          Mix.shell().info([
+            IO.ANSI.red(),
+            "\nRemote build failed. Common causes:\n",
+            IO.ANSI.reset(),
+            "  - Sudo password required: run 'mix deploy.setup' to fix\n",
+            "  - Missing dependencies on the server\n",
+            "  - Systemd service not created yet\n"
+          ])
+        end
+
+        Mix.raise("Command `#{cmd}` failed with exit code #{exit_code}")
     end
   end
 
