@@ -82,9 +82,16 @@ defmodule Mix.Tasks.Deploy.Setup do
     if input == "", do: default_user, else: input
   end
 
+  defp prompt_password(prompt) do
+    IO.write(prompt)
+    # Use bash read -sp to hide password input, reading directly from /dev/tty
+    {password, 0} = System.cmd("bash", ["-c", ~s(read -sp '' pass < /dev/tty && echo "$pass")])
+    IO.puts("")
+    String.trim(password)
+  end
+
   defp run_ssh_setup(ssh_user, vps_host, script) do
-    # Write script to a local temp file, SCP it to the server, then SSH -t to run it.
-    # This avoids quoting issues and ensures a real TTY for the sudo password prompt.
+    # SCP the setup script to the server
     tmp = Path.join(System.tmp_dir!(), "vps_deploy_setup_#{System.unique_integer([:positive])}.sh")
     remote_tmp = "/tmp/vps_deploy_setup.sh"
     File.write!(tmp, script)
@@ -95,10 +102,22 @@ defmodule Mix.Tasks.Deploy.Setup do
     if scp_exit != 0 do
       {:error, scp_exit}
     else
+      # Read password securely, then pipe it via sudo -S so the script runs as root.
+      # No TTY needed — sudo reads the password from stdin.
+      password = prompt_password("[sudo] password for #{ssh_user}@#{vps_host}: ")
+
+      # Write password to a temp file (never in command line args visible via ps)
+      pass_file = Path.join(System.tmp_dir!(), ".vps_deploy_pass_#{System.unique_integer([:positive])}")
+      File.write!(pass_file, password <> "\n")
+      File.chmod!(pass_file, 0o600)
+
       ssh_exit =
         Mix.shell().cmd(
-          "ssh -tt #{ssh_user}@#{vps_host} 'bash #{remote_tmp}; EXIT=$?; rm -f #{remote_tmp}; exit $EXIT'"
+          "cat #{pass_file} | ssh #{ssh_user}@#{vps_host} " <>
+            "'sudo -S bash #{remote_tmp} 2>&1; EXIT=$?; rm -f #{remote_tmp}; exit $EXIT'"
         )
+
+      File.rm!(pass_file)
 
       if ssh_exit == 0, do: :ok, else: {:error, ssh_exit}
     end

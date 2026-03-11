@@ -145,9 +145,9 @@ defmodule VpsDeploy do
     echo ""
 
     echo "Validating sudoers syntax..."
-    if sudo visudo -cf "$TEMP_FILE"; then
-        sudo cp "$TEMP_FILE" #{sudoers_file}
-        sudo chmod 0440 #{sudoers_file}
+    if visudo -cf "$TEMP_FILE"; then
+        cp "$TEMP_FILE" #{sudoers_file}
+        chmod 0440 #{sudoers_file}
         echo "Sudoers file installed at #{sudoers_file}"
     else
         echo "ERROR: Invalid sudoers syntax, aborting"
@@ -156,13 +156,7 @@ defmodule VpsDeploy do
     fi
 
     rm -f "$TEMP_FILE"
-
-    echo "Verifying passwordless sudo..."
-    if sudo -n true 2>/dev/null; then
-        echo "Passwordless sudo is working!"
-    else
-        echo "Note: Passwordless sudo will work for systemctl commands only."
-    fi
+    echo "Done! Passwordless sudo configured for #{deploy_user}."
     """
   end
 
