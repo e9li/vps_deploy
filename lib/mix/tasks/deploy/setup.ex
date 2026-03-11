@@ -97,7 +97,7 @@ defmodule Mix.Tasks.Deploy.Setup do
     else
       ssh_exit =
         Mix.shell().cmd(
-          "ssh -t #{ssh_user}@#{vps_host} 'bash #{remote_tmp}; rm -f #{remote_tmp}'"
+          "ssh -tt #{ssh_user}@#{vps_host} 'bash #{remote_tmp}; EXIT=$?; rm -f #{remote_tmp}; exit $EXIT'"
         )
 
       if ssh_exit == 0, do: :ok, else: {:error, ssh_exit}
