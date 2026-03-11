@@ -105,14 +105,10 @@ defmodule Mix.Tasks.Deploy.Setup do
 
       # password = Mix.shell().prompt("[sudo] password for #{ssh_user}@#{vps_host}:") |> String.trim()
 
-      password =
-        try do
-          System.cmd("stty", ["-echo"], into: "")
-          Mix.shell().prompt("[sudo] password for #{ssh_user}@#{vps_host}:") |> String.trim()
-        after
-          System.cmd("stty", ["echo"], into: "")
-          IO.puts("")
-        end
+      IO.write("[sudo] password for #{ssh_user}@#{vps_host}: ")
+      {password, 0} = System.cmd("bash", ["-c", "read -s password < /dev/tty && echo $password"])
+      password = String.trim(password)
+      IO.puts("")
 
       # Write password to a temp file (keeps it out of command line args / ps output)
       pass_file =
