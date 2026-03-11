@@ -37,6 +37,7 @@ This will ask you for:
 - **VPS user** — SSH user on the server
 - **VPS host** — server IP or domain
 - **Deploy directory** — where the app lives on the server
+- **Use database** — whether the app uses Ecto/database (default: yes)
 - **Excludes** — files/directories to skip during rsync
 
 The configuration is written to your `config/config.exs`.
@@ -52,7 +53,8 @@ config :vps_deploy,
   service_name: "my-app",
   vps_user: "deploy",
   vps_host: "1.2.3.4",
-  deploy_dir: "/home/deploy/www/my_app"
+  deploy_dir: "/home/deploy/www/my_app",
+  use_database: true
 ```
 
 ### Options
@@ -64,6 +66,7 @@ config :vps_deploy,
 | `vps_user` | no | `app_name` | SSH user |
 | `vps_host` | yes | — | Server IP or hostname |
 | `deploy_dir` | no | `"/home/{vps_user}/www/{app_name}"` | Remote deploy path |
+| `use_database` | no | `true` | Set to `false` to skip Ecto migrations during deploy |
 | `excludes` | no | see defaults below | Files/dirs to exclude from rsync |
 | `remote_script` | no | Phoenix build script | Custom remote build script |
 
@@ -103,7 +106,7 @@ This will:
    - `MIX_ENV=prod mix assets.deploy`
    - `MIX_ENV=prod mix release --overwrite`
    - Stop the systemd service
-   - Run migrations
+   - Run migrations (skipped if `use_database: false`)
    - Start the systemd service
    - Health check
 
