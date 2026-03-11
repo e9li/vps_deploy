@@ -84,9 +84,9 @@ defmodule Mix.Tasks.Deploy.Setup do
 
   defp prompt_password(prompt) do
     IO.write(prompt)
-    :os.cmd(~c"stty -echo")
+    :io.setopts(echo: false)
     password = IO.gets("") |> String.trim()
-    :os.cmd(~c"stty echo")
+    :io.setopts(echo: true)
     IO.puts("")
     password
   end
