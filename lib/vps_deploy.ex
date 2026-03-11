@@ -13,6 +13,7 @@ defmodule VpsDeploy do
         vps_host: "1.2.3.4",
         deploy_dir: "/home/deploy/www/my_app",
         excludes: ~w(.git _build deps .env),
+        use_database: true, # set to false to skip Ecto migrations
         remote_script: "..." # optional, overrides the default Phoenix build script
 
   Environment variables `VPS_USER` and `VPS_HOST` override config values at runtime.
@@ -36,9 +37,10 @@ defmodule VpsDeploy do
 
     deploy_dir = get(:deploy_dir) || "/home/#{vps_user}/www/#{app_name}"
     excludes = get(:excludes) || @default_excludes
+    use_database = get(:use_database) != false
 
     remote_script =
-      get(:remote_script) || default_remote_script(app_name, service_name, deploy_dir)
+      get(:remote_script) || default_remote_script(app_name, service_name, deploy_dir, use_database)
 
     %{
       app_name: app_name,
@@ -47,13 +49,26 @@ defmodule VpsDeploy do
       vps_host: vps_host,
       deploy_dir: deploy_dir,
       excludes: excludes,
+      use_database: use_database,
       remote_script: remote_script
     }
   end
 
   def default_excludes, do: @default_excludes
 
-  def default_remote_script(app_name, service_name, deploy_dir) do
+  def default_remote_script(app_name, service_name, deploy_dir, use_database \\ true) do
+    migrate_block =
+      if use_database do
+        """
+
+        echo "Running migrations..."
+        export $(grep -v '^#' #{deploy_dir}/.env | xargs)
+        _build/prod/rel/#{app_name}/bin/#{app_name} eval "#{Macro.camelize(app_name)}.Release.migrate"
+        """
+      else
+        ""
+      end
+
     """
     set -e
     cd #{deploy_dir}
@@ -78,12 +93,7 @@ defmodule VpsDeploy do
 
     echo "Stopping service..."
     sudo systemctl stop #{service_name} || true
-
-    echo "Running migrations..."
-    export $(grep -v '^#' #{deploy_dir}/.env | xargs)
-    _build/prod/rel/#{app_name}/bin/#{app_name} eval "#{Macro.camelize(app_name)}.Release.migrate"
-
-    echo "Starting service..."
+    #{migrate_block}echo "Starting service..."
     sudo systemctl start #{service_name}
 
     echo "Checking service..."

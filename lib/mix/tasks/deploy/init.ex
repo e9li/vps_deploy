@@ -30,6 +30,7 @@ defmodule Mix.Tasks.Deploy.Init do
     vps_user = prompt("VPS SSH user", app_name)
     vps_host = prompt("VPS host (IP or domain)", nil)
     deploy_dir = prompt("Deploy directory on server", "/home/#{vps_user}/www/#{app_name}")
+    use_database = Mix.shell().yes?("  Use database (Ecto)?")
 
     Mix.shell().info([
       "\n",
@@ -59,6 +60,7 @@ defmodule Mix.Tasks.Deploy.Init do
     Mix.shell().info("  VPS user:       #{vps_user}")
     Mix.shell().info("  VPS host:       #{vps_host}")
     Mix.shell().info("  Deploy dir:     #{deploy_dir}")
+    Mix.shell().info("  Use database:   #{use_database}")
 
     if excludes do
       Mix.shell().info("  Excludes:       #{length(excludes)} items (defaults + #{length(extra_excludes)} custom)")
@@ -69,7 +71,7 @@ defmodule Mix.Tasks.Deploy.Init do
     Mix.shell().info("")
 
     if Mix.shell().yes?("Write this configuration to config/config.exs?") do
-      write_config(app_name, service_name, vps_user, vps_host, deploy_dir, excludes)
+      write_config(app_name, service_name, vps_user, vps_host, deploy_dir, use_database, excludes)
       Mix.shell().info([IO.ANSI.green(), "\n✓ Configuration written to config/config.exs", IO.ANSI.reset()])
       Mix.shell().info("  You can now deploy with: mix deploy\n")
     else
@@ -100,10 +102,10 @@ defmodule Mix.Tasks.Deploy.Init do
     end
   end
 
-  defp write_config(app_name, service_name, vps_user, vps_host, deploy_dir, excludes) do
+  defp write_config(app_name, service_name, vps_user, vps_host, deploy_dir, use_database, excludes) do
     config_path = Path.join(File.cwd!(), "config/config.exs")
 
-    config_block = build_config_block(app_name, service_name, vps_user, vps_host, deploy_dir, excludes)
+    config_block = build_config_block(app_name, service_name, vps_user, vps_host, deploy_dir, use_database, excludes)
 
     if File.exists?(config_path) do
       existing = File.read!(config_path)
@@ -124,7 +126,7 @@ defmodule Mix.Tasks.Deploy.Init do
     end
   end
 
-  defp build_config_block(app_name, service_name, vps_user, vps_host, deploy_dir, excludes) do
+  defp build_config_block(app_name, service_name, vps_user, vps_host, deploy_dir, use_database, excludes) do
     lines = [
       "# VPS Deploy configuration",
       "config :vps_deploy,",
@@ -132,7 +134,8 @@ defmodule Mix.Tasks.Deploy.Init do
       "  service_name: #{inspect(service_name)},",
       "  vps_user: #{inspect(vps_user)},",
       "  vps_host: #{inspect(vps_host)},",
-      "  deploy_dir: #{inspect(deploy_dir)}"
+      "  deploy_dir: #{inspect(deploy_dir)},",
+      "  use_database: #{inspect(use_database)}"
     ]
 
     lines =
