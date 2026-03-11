@@ -84,7 +84,9 @@ defmodule Mix.Tasks.Deploy.Setup do
 
   defp run_ssh_setup(ssh_user, vps_host, script) do
     # SCP the setup script to the server
-    tmp = Path.join(System.tmp_dir!(), "vps_deploy_setup_#{System.unique_integer([:positive])}.sh")
+    tmp =
+      Path.join(System.tmp_dir!(), "vps_deploy_setup_#{System.unique_integer([:positive])}.sh")
+
     remote_tmp = "/tmp/vps_deploy_setup.sh"
     File.write!(tmp, script)
 
@@ -95,16 +97,27 @@ defmodule Mix.Tasks.Deploy.Setup do
       {:error, scp_exit}
     else
       # Prompt for sudo password, then pipe it via sudo -S so the script runs as root
-      Mix.shell().info([
-        IO.ANSI.yellow(),
-        "Note: your password input may be visible (one-time setup only)\n",
-        IO.ANSI.reset()
-      ])
+      # Mix.shell().info([
+      #   IO.ANSI.yellow(),
+      #   "Note: your password input may be visible (one-time setup only)\n",
+      #   IO.ANSI.reset()
+      # ])
 
-      password = Mix.shell().prompt("[sudo] password for #{ssh_user}@#{vps_host}:") |> String.trim()
+      # password = Mix.shell().prompt("[sudo] password for #{ssh_user}@#{vps_host}:") |> String.trim()
+
+      password =
+        try do
+          System.cmd("stty", ["-echo"], into: "")
+          Mix.shell().prompt("[sudo] password for #{ssh_user}@#{vps_host}:") |> String.trim()
+        after
+          System.cmd("stty", ["echo"], into: "")
+          IO.puts("")
+        end
 
       # Write password to a temp file (keeps it out of command line args / ps output)
-      pass_file = Path.join(System.tmp_dir!(), ".vps_deploy_pass_#{System.unique_integer([:positive])}")
+      pass_file =
+        Path.join(System.tmp_dir!(), ".vps_deploy_pass_#{System.unique_integer([:positive])}")
+
       File.write!(pass_file, password <> "\n")
       File.chmod!(pass_file, 0o600)
 
