@@ -11,7 +11,7 @@ Add `vps_deploy` to your dependencies in `mix.exs`:
 ```elixir
 defp deps do
   [
-    {:vps_deploy, git: "git@github.com:e9li/vps_deploy.git", branch: "main", only: :dev}
+    {:vps_deploy, git: "git@git.e9li.com:e9li/vps_deploy.git", branch: "main", only: :dev}
   ]
 end
 ```
