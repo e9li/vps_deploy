@@ -40,7 +40,8 @@ defmodule VpsDeploy do
     use_database = get(:use_database) != false
 
     remote_script =
-      get(:remote_script) || default_remote_script(app_name, service_name, deploy_dir, use_database)
+      get(:remote_script) ||
+        default_remote_script(app_name, service_name, deploy_dir, use_database)
 
     %{
       app_name: app_name,
@@ -86,6 +87,9 @@ defmodule VpsDeploy do
     echo "Fetching dependencies..."
     mix deps.get --only prod
 
+    echo "Installing/Updating esbuild..."
+    MIX_ENV=prod mix esbuild.install
+
     echo "Installing/Updating Tailwind CLI..."
     MIX_ENV=prod mix tailwind.install
 
@@ -118,8 +122,15 @@ defmodule VpsDeploy do
     sudoers_file = sudoers_file || "/etc/sudoers.d/#{service_name}"
 
     rules =
-      ["stop", "start", "restart", "status", "status #{service_name} --no-pager",
-       "is-active", "is-active --quiet"]
+      [
+        "stop",
+        "start",
+        "restart",
+        "status",
+        "status #{service_name} --no-pager",
+        "is-active",
+        "is-active --quiet"
+      ]
       |> Enum.map(fn cmd ->
         # For commands that already include the service name (status --no-pager variant)
         if String.contains?(cmd, service_name) do
