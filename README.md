@@ -172,6 +172,56 @@ config :vps_deploy,
   """
 ```
 
+## Environment Variables
+
+Each app reads its runtime configuration from a `.env` file at its deploy
+directory (e.g. `/home/deploy/www/my_app/.env`). This file is **never synced** —
+it lives only on the server (`.env` is in the default rsync excludes), so secrets
+stay server-side.
+
+During deploy, the migration step loads `.env` for the duration of that single
+command:
+
+```bash
+set -a; . /home/deploy/www/my_app/.env; set +a
+```
+
+This is scoped — it does not leak into your shell or other apps.
+
+### Running multiple apps on one server
+
+Do **not** source every app's `.env` from `~/.bashrc`. `.bashrc` runs once per
+login shell, so all the files merge into one environment and any shared key
+(`PHX_SERVER`, `PORT`, `SECRET_KEY_BASE`, `DATABASE_URL`, …) is overwritten by
+whichever `.env` was sourced last — commands then run with the wrong app's
+config.
+
+Instead:
+
+- **The running services** get their env from systemd. Each unit file
+  (`/etc/systemd/system/<service>.service`) should have, under `[Service]`:
+
+  ```ini
+  EnvironmentFile=/home/deploy/www/my_app/.env
+  ```
+
+  This is per-service and fully isolated. Reload after edits with
+  `sudo systemctl daemon-reload && sudo systemctl restart <service>`.
+
+- **Interactive commands** should load `.env` only for one command, in a
+  subshell. Add this helper to `~/.bashrc` (the function sets nothing until
+  called):
+
+  ```bash
+  # usage: with-env /home/deploy/www/my_app mix ecto.migrate
+  with-env() {
+    local dir="$1"; shift
+    ( set -a; . "$dir/.env"; set +a; cd "$dir" && "$@" )
+  }
+  ```
+
+  The `( … )` subshell keeps each app's variables from clobbering another's.
+
 ## Server Prerequisites
 
 - Elixir and Erlang installed on the server
