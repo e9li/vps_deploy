@@ -15,7 +15,13 @@ defmodule VpsDeploy.MixProject do
       description: "Simple VPS deployment for Phoenix applications via rsync + SSH.",
       package: package(),
       source_url: @source_url,
-      name: "VpsDeploy"
+      homepage_url: @github_url,
+      name: "VpsDeploy",
+      docs: [
+        main: "readme",
+        extras: ["README.md", "CHANGELOG.md", "CONTRIBUTING.md", "LICENSE.md"],
+        source_url: @source_url
+      ]
     ]
   end
 
@@ -24,7 +30,9 @@ defmodule VpsDeploy.MixProject do
   end
 
   defp deps do
-    []
+    [
+      {:ex_doc, "~> 0.40", only: :dev, runtime: false}
+    ]
   end
 
   defp package do

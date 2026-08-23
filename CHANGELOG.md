@@ -8,6 +8,7 @@ All notable changes to this project are grouped by day.
 
 - Changelog
 - MIT `LICENSE.md` (e9li GmbH) and `CONTRIBUTING.md`
+- ExDoc (`mix docs`) for Hex publication
 - ExUnit coverage for config, remote script, sudoers rendering, and exclude merging
 - Optional remote deploy lock (`flock` when installed on the server; no-op otherwise so existing hosts keep working)
 - SSH `ConnectTimeout` / `ServerAliveInterval` on deploy and setup
