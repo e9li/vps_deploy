@@ -1,8 +1,9 @@
 defmodule VpsDeploy.MixProject do
   use Mix.Project
 
-  @version "0.1.6"
-  @source_url "https://git.e9li.com/e9li/vps_deploy"
+  @version "0.1.7"
+  @source_url "https://git.e9li.com/e9li/vps_deploy.git"
+  @github_url "https://github.com/e9li/vps_deploy"
 
   def project do
     [
@@ -13,7 +14,8 @@ defmodule VpsDeploy.MixProject do
       deps: deps(),
       description: "Simple VPS deployment for Phoenix applications via rsync + SSH.",
       package: package(),
-      source_url: @source_url
+      source_url: @source_url,
+      name: "VpsDeploy"
     ]
   end
 
@@ -27,8 +29,12 @@ defmodule VpsDeploy.MixProject do
 
   defp package do
     [
+      maintainers: ["Rafael Egli"],
       licenses: ["MIT"],
-      links: %{"GitHub" => @source_url}
+      links: %{
+        "Repository" => "https://git.e9li.com/e9li/vps_deploy",
+        "GitHub" => @github_url
+      }
     ]
   end
 end

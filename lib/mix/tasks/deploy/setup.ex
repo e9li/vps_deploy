@@ -29,6 +29,7 @@ defmodule Mix.Tasks.Deploy.Setup do
     config = VpsDeploy.config()
     {opts, _, _} = OptionParser.parse(args, strict: [ssh_user: :string])
     ssh_user = opts[:ssh_user] || prompt_ssh_user(config.vps_user)
+    sudoers_file = "/etc/sudoers.d/#{config.service_name}"
 
     Mix.shell().info([
       "\n",
@@ -38,7 +39,7 @@ defmodule Mix.Tasks.Deploy.Setup do
       "  Deploy user:    #{config.vps_user}\n",
       "  Service name:   #{config.service_name}\n",
       "  SSH user:       #{ssh_user}\n",
-      "  Sudoers file:   /etc/sudoers.d/#{config.service_name}\n",
+      "  Sudoers file:   #{sudoers_file}\n",
       "\n",
       "The following sudo rules will be added:\n",
       "  #{config.vps_user} can run systemctl stop/start/restart/status/is-active\n",
@@ -46,13 +47,14 @@ defmodule Mix.Tasks.Deploy.Setup do
     ])
 
     if Mix.shell().yes?("Proceed?") do
-      setup_script = VpsDeploy.sudoers_setup_script(config.vps_user, config.service_name)
+      setup_script =
+        VpsDeploy.sudoers_setup_script(config.vps_user, config.service_name, sudoers_file)
 
       Mix.shell().info([
         IO.ANSI.blue(),
         "==> ",
         IO.ANSI.reset(),
-        "Uploading setup script..."
+        "Configuring sudoers on the server..."
       ])
 
       case run_ssh_setup(ssh_user, config.vps_host, setup_script) do
@@ -83,59 +85,73 @@ defmodule Mix.Tasks.Deploy.Setup do
   end
 
   defp prompt_password(prompt) do
-    pid = spawn_link(fn -> password_loop(prompt) end)
-    ref = make_ref()
-    password = IO.gets("#{prompt} ")
-    send(pid, {:done, self(), ref})
-    receive do: ({:done, ^pid, ^ref} -> :ok)
-    String.trim(password)
+    echo_off? = stty(["-echo"])
+
+    try do
+      IO.write(:stderr, prompt <> " ")
+
+      case IO.gets("") do
+        :eof ->
+          Mix.raise("No password provided")
+
+        line ->
+          line |> to_string() |> String.trim_trailing()
+      end
+    after
+      if echo_off?, do: stty(["echo"])
+      IO.write(:stderr, "\n")
+    end
   end
 
-  defp password_loop(prompt) do
-    receive do
-      {:done, parent, ref} ->
-        send(parent, {:done, self(), ref})
-        IO.write(:standard_error, "\e[2K\r")
-    after
-      1 ->
-        IO.write(:standard_error, "\e[2K\r#{prompt} ")
-        password_loop(prompt)
+  defp stty(args) do
+    case System.cmd("stty", args, stderr_to_stdout: true) do
+      {_, 0} -> true
+      _ -> false
     end
   end
 
   defp run_ssh_setup(ssh_user, vps_host, script) do
-    # SCP the setup script to the server
-    tmp =
-      Path.join(System.tmp_dir!(), "vps_deploy_setup_#{System.unique_integer([:positive])}.sh")
+    password = prompt_password("[sudo] password for #{ssh_user}@#{vps_host}:")
+    ssh = System.find_executable("ssh") || Mix.raise("ssh executable not found in PATH")
+    sh = System.find_executable("sh") || Mix.raise("sh executable not found in PATH")
+    ssh_args = VpsDeploy.ssh_connect_args(ssh_user, vps_host) ++ ["sudo -S bash -s"]
 
-    remote_tmp = "/tmp/vps_deploy_setup.sh"
-    File.write!(tmp, script)
+    with_secret_file(password <> "\n" <> script, fn path ->
+      # stdin redirect via sh positional args so the password never hits the command line
+      case System.cmd(
+             sh,
+             [
+               "-c",
+               "ssh_bin=$1; file=$2; shift 2; exec \"$ssh_bin\" \"$@\" < \"$file\"",
+               "sh",
+               ssh,
+               path
+             ] ++ ssh_args,
+             into: IO.stream(:stdio, :line),
+             stderr_to_stdout: true
+           ) do
+        {_, 0} -> :ok
+        {_, status} -> {:error, status}
+      end
+    end)
+  end
 
-    scp_exit = Mix.shell().cmd("scp #{tmp} #{ssh_user}@#{vps_host}:#{remote_tmp}")
-    File.rm!(tmp)
+  defp with_secret_file(content, fun) do
+    path =
+      Path.join(
+        System.tmp_dir!(),
+        "vps_deploy_#{System.system_time(:nanosecond)}_#{:erlang.unique_integer([:positive])}"
+      )
 
-    if scp_exit != 0 do
-      {:error, scp_exit}
-    else
-      # Prompt for sudo password (hidden input), then pipe it via sudo -S
-      password = prompt_password("[sudo] password for #{ssh_user}@#{vps_host}:")
+    {:ok, fd} = :file.open(path, [:write, :exclusive, :raw, {:mode, 0o600}])
 
-      # Write password to a temp file (keeps it out of command line args / ps output)
-      pass_file =
-        Path.join(System.tmp_dir!(), ".vps_deploy_pass_#{System.unique_integer([:positive])}")
-
-      File.write!(pass_file, password <> "\n")
-      File.chmod!(pass_file, 0o600)
-
-      ssh_exit =
-        Mix.shell().cmd(
-          "cat #{pass_file} | ssh #{ssh_user}@#{vps_host} " <>
-            "'sudo -S bash #{remote_tmp} 2>&1; EXIT=$?; rm -f #{remote_tmp}; exit $EXIT'"
-        )
-
-      File.rm!(pass_file)
-
-      if ssh_exit == 0, do: :ok, else: {:error, ssh_exit}
+    try do
+      :ok = :file.write(fd, content)
+      :ok = :file.close(fd)
+      fun.(path)
+    after
+      :file.close(fd)
+      File.rm(path)
     end
   end
 end

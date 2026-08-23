@@ -63,7 +63,9 @@ defmodule Mix.Tasks.Deploy.Init do
     Mix.shell().info("  Use database:   #{use_database}")
 
     if excludes do
-      Mix.shell().info("  Excludes:       #{length(excludes)} items (defaults + #{length(extra_excludes)} custom)")
+      Mix.shell().info(
+        "  Excludes:       #{length(excludes)} items (defaults + #{length(extra_excludes)} custom)"
+      )
     else
       Mix.shell().info("  Excludes:       defaults")
     end
@@ -71,10 +73,31 @@ defmodule Mix.Tasks.Deploy.Init do
     Mix.shell().info("")
 
     if Mix.shell().yes?("Write this configuration to config/config.exs?") do
-      write_config(app_name, service_name, vps_user, vps_host, deploy_dir, use_database, excludes)
-      Mix.shell().info([IO.ANSI.green(), "\n✓ Configuration written to config/config.exs", IO.ANSI.reset()])
-      Mix.shell().info("  You can now deploy with: mix deploy")
-      Mix.shell().info("  First time? Run: mix deploy.setup  (configures passwordless sudo on the server)\n")
+      case write_config(
+             app_name,
+             service_name,
+             vps_user,
+             vps_host,
+             deploy_dir,
+             use_database,
+             excludes
+           ) do
+        :ok ->
+          Mix.shell().info([
+            IO.ANSI.green(),
+            "\n✓ Configuration written to config/config.exs",
+            IO.ANSI.reset()
+          ])
+
+          Mix.shell().info("  You can now deploy with: mix deploy")
+
+          Mix.shell().info(
+            "  First time? Run: mix deploy.setup  (configures passwordless sudo on the server)\n"
+          )
+
+        :skipped ->
+          :ok
+      end
     else
       Mix.shell().info("\nAborted. You can run `mix deploy.init` again or add config manually.\n")
     end
@@ -103,31 +126,60 @@ defmodule Mix.Tasks.Deploy.Init do
     end
   end
 
-  defp write_config(app_name, service_name, vps_user, vps_host, deploy_dir, use_database, excludes) do
+  defp write_config(
+         app_name,
+         service_name,
+         vps_user,
+         vps_host,
+         deploy_dir,
+         use_database,
+         excludes
+       ) do
     config_path = Path.join(File.cwd!(), "config/config.exs")
 
-    config_block = build_config_block(app_name, service_name, vps_user, vps_host, deploy_dir, use_database, excludes)
+    config_block =
+      build_config_block(
+        app_name,
+        service_name,
+        vps_user,
+        vps_host,
+        deploy_dir,
+        use_database,
+        excludes
+      )
 
     if File.exists?(config_path) do
       existing = File.read!(config_path)
 
-      if String.contains?(existing, "config :vps_deploy") do
-        Mix.shell().info([
-          IO.ANSI.yellow(),
-          "\n  config/config.exs already contains :vps_deploy configuration.",
-          IO.ANSI.reset(),
-          "\n  Please update it manually or remove the existing block first.\n"
-        ])
-      else
-        updated = String.trim_trailing(existing) <> "\n\n" <> config_block <> "\n"
-        File.write!(config_path, updated)
+      case VpsDeploy.overlay_config_source(existing, config_block) do
+        :skipped ->
+          Mix.shell().info([
+            IO.ANSI.yellow(),
+            "\n  config/config.exs already contains :vps_deploy configuration.",
+            IO.ANSI.reset(),
+            "\n  Please update it manually or remove the existing block first.\n"
+          ])
+
+          :skipped
+
+        {:ok, updated} ->
+          File.write!(config_path, updated)
+          :ok
       end
     else
       Mix.raise("config/config.exs not found. Are you in a Mix project directory?")
     end
   end
 
-  defp build_config_block(app_name, service_name, vps_user, vps_host, deploy_dir, use_database, excludes) do
+  defp build_config_block(
+         app_name,
+         service_name,
+         vps_user,
+         vps_host,
+         deploy_dir,
+         use_database,
+         excludes
+       ) do
     lines = [
       "# VPS Deploy configuration",
       "config :vps_deploy,",

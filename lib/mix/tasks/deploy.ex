@@ -30,12 +30,14 @@ defmodule Mix.Tasks.Deploy do
 
     log_success("Deploying #{config.app_name} to #{config.vps_user}@#{config.vps_host}")
 
-    log_step("Syncing source code to server...")
-    rsync(project_root, config)
-    log_success("Source synced")
+    with_remote_lock(config, fn ->
+      log_step("Syncing source code to server...")
+      rsync(project_root, config)
+      log_success("Source synced")
 
-    log_step("Building on server...")
-    remote_build(config)
+      log_step("Building on server...")
+      remote_build(config)
+    end)
 
     log_success("Deployment complete!")
 
@@ -53,8 +55,11 @@ defmodule Mix.Tasks.Deploy do
   defp rsync(project_root, config) do
     exclude_args = Enum.flat_map(config.excludes, &["--exclude", &1])
 
+    ssh_e =
+      "ssh -o ConnectTimeout=10 -o ServerAliveInterval=5"
+
     args =
-      ["-avz", "--delete"] ++
+      ["-avz", "--delete", "-e", ssh_e] ++
         exclude_args ++
         ["#{project_root}/", "#{config.vps_user}@#{config.vps_host}:#{config.deploy_dir}/"]
 
@@ -62,10 +67,84 @@ defmodule Mix.Tasks.Deploy do
   end
 
   defp remote_build(config) do
-    run_cmd("ssh", [
-      "#{config.vps_user}@#{config.vps_host}",
-      config.remote_script
-    ])
+    run_cmd(
+      "ssh",
+      VpsDeploy.ssh_connect_args(config.vps_user, config.vps_host) ++ [config.remote_script]
+    )
+  end
+
+  defp with_remote_lock(config, fun) do
+    ssh = System.find_executable("ssh") || Mix.raise("ssh executable not found in PATH")
+
+    args =
+      VpsDeploy.ssh_connect_args(config.vps_user, config.vps_host) ++
+        [VpsDeploy.lock_command(config.deploy_dir)]
+
+    port =
+      Port.open({:spawn_executable, ssh}, [
+        :binary,
+        :exit_status,
+        :hide,
+        :stderr_to_stdout,
+        args: args
+      ])
+
+    case await_lock(port, "") do
+      :ok ->
+        try do
+          fun.()
+        after
+          send(port, {self(), :close})
+          drain_port(port)
+        end
+
+      {:error, :busy} ->
+        Mix.raise("Another deploy is in progress on #{config.vps_host} (#{config.deploy_dir})")
+
+      {:error, {:exit, status, output}} ->
+        Mix.raise("Could not acquire deploy lock (exit #{status}): #{String.trim(output)}")
+
+      {:error, :timeout} ->
+        Mix.raise("Timed out waiting for deploy lock on #{config.vps_host}")
+    end
+  end
+
+  defp await_lock(port, acc) do
+    receive do
+      {^port, {:data, data}} ->
+        acc = acc <> data
+
+        cond do
+          String.contains?(acc, "LOCKED") -> :ok
+          String.contains?(acc, "NOFLOCK") -> :ok
+          true -> await_lock(port, acc)
+        end
+
+      {^port, {:exit_status, status}} ->
+        cond do
+          String.contains?(acc, "LOCKED") or String.contains?(acc, "NOFLOCK") ->
+            :ok
+
+          status == 1 ->
+            {:error, :busy}
+
+          true ->
+            {:error, {:exit, status, acc}}
+        end
+    after
+      30_000 ->
+        send(port, {self(), :close})
+        {:error, :timeout}
+    end
+  end
+
+  defp drain_port(port) do
+    receive do
+      {^port, {:exit_status, _}} -> :ok
+      {^port, {:data, _}} -> drain_port(port)
+    after
+      5_000 -> :ok
+    end
   end
 
   defp run_cmd(cmd, args) do
@@ -81,7 +160,8 @@ defmodule Mix.Tasks.Deploy do
             IO.ANSI.reset(),
             "  - Sudo password required: run 'mix deploy.setup' to fix\n",
             "  - Missing dependencies on the server\n",
-            "  - Systemd service not created yet\n"
+            "  - Systemd service not created yet\n",
+            "  - Service failed to become active after start\n"
           ])
         end
 

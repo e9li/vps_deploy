@@ -4,6 +4,8 @@ Simple VPS deployment for Phoenix applications via rsync + SSH.
 
 Syncs your source code to a server, builds a release remotely, and restarts the systemd service — all with `mix deploy`.
 
+See [CHANGELOG.md](CHANGELOG.md) for version history.
+
 ## Installation
 
 Add `vps_deploy` to your dependencies in `mix.exs`:
@@ -11,7 +13,7 @@ Add `vps_deploy` to your dependencies in `mix.exs`:
 ```elixir
 defp deps do
   [
-    {:vps_deploy, git: "git@git.e9li.com:e9li/vps_deploy.git", branch: "main", only: :dev}
+    {:vps_deploy, github: "e9li/vps_deploy", branch: "main", only: :dev}
   ]
 end
 ```
@@ -85,9 +87,10 @@ VPS_HOST=staging.example.com mix deploy
 erl_crash.dump scripts .DS_Store
 priv/static/files priv/static/uploads priv/uploads
 AGENTS.md
+.deploy.lock
 ```
 
-Override by setting `excludes` in your config.
+Setting `excludes` still replaces the default list (existing configs keep working). `.env` and `.deploy.lock` are always excluded on top of that, so `rsync --delete` cannot wipe server secrets or a deploy in progress.
 
 ## Server Setup (first time)
 
@@ -151,7 +154,7 @@ This will:
    - Stop the systemd service
    - Run migrations (skipped if `use_database: false`)
    - Start the systemd service
-   - Health check
+   - Health check (deploy **fails** if the service does not become active within about 60 seconds)
 
 ## Custom Build Script
 
@@ -229,3 +232,20 @@ Instead:
 - SSH key-based authentication
 - Passwordless sudo for systemctl commands (run `mix deploy.setup`)
 - A `.env` file at the deploy directory with runtime environment variables
+
+## License
+
+Created and maintained by **Rafael Egli**. Copyright (c) 2026 **e9li GmbH**,
+Switzerland. Released under the [MIT License](LICENSE.md) (stated 2026-08-23):
+use it freely; it comes **as is**, without warranty. Rafael Egli and e9li GmbH
+are not responsible for problems caused by using this software. Tagged
+releases keep the license file they shipped with.
+
+## Contributing
+
+Please **open an issue** on the GitHub mirror:
+<https://github.com/e9li/vps_deploy/issues>.
+
+Pull requests are not accepted. The GitHub repo is for issues and browsing;
+the canonical source is <https://git.e9li.com/e9li/vps_deploy>. See
+[CONTRIBUTING.md](CONTRIBUTING.md).
