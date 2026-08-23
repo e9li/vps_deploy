@@ -8,12 +8,12 @@ See [CHANGELOG.md](CHANGELOG.md) for version history.
 
 ## Installation
 
-Add `vps_deploy` to your dependencies in `mix.exs`:
+Add `vps_deploy` to your list of dependencies in `mix.exs`:
 
 ```elixir
-defp deps do
+def deps do
   [
-    {:vps_deploy, github: "e9li/vps_deploy", branch: "main", only: :dev}
+    {:vps_deploy, "~> 0.1.7", only: :dev}
   ]
 end
 ```
