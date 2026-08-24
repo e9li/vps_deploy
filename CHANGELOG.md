@@ -2,6 +2,20 @@
 
 All notable changes to this project are grouped by day.
 
+## 2026-08-24
+
+### Added
+
+- `mix deploy.check`, `mix deploy.status`, `mix deploy.logs`, `mix deploy.restart`
+- `mix deploy --dry-run`
+- Optional systemd unit install via `mix deploy.setup` (`--unit`, `--enable`; prompt defaults to no)
+- Opt-in config: `delete_mix_lock`, `assets` (`true` / `false` / `:detect`), `install_assets`, `migrate_module`, `health_path`
+
+### Changed
+
+- Version 0.1.8
+- Shared SSH helper for Mix tasks; default `mix deploy` pipeline is unchanged
+
 ## 2026-08-23
 
 ### Added

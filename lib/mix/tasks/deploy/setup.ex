@@ -20,6 +20,8 @@ defmodule Mix.Tasks.Deploy.Setup do
   SSH user (e.g., root) to perform the setup:
 
       mix deploy.setup --ssh-user root
+      mix deploy.setup --unit
+      mix deploy.setup --unit --enable
   """
 
   use Mix.Task
@@ -27,9 +29,18 @@ defmodule Mix.Tasks.Deploy.Setup do
   @impl Mix.Task
   def run(args) do
     config = VpsDeploy.config()
-    {opts, _, _} = OptionParser.parse(args, strict: [ssh_user: :string])
+
+    {opts, _, invalid} =
+      OptionParser.parse(args, strict: [ssh_user: :string, unit: :boolean, enable: :boolean])
+
+    if invalid != [] do
+      Mix.raise("Invalid option: #{inspect(invalid)}")
+    end
+
     ssh_user = opts[:ssh_user] || prompt_ssh_user(config.vps_user)
     sudoers_file = "/etc/sudoers.d/#{config.service_name}"
+    install_unit? = opts[:unit] || opts[:enable] || false
+    enable? = opts[:enable] || false
 
     Mix.shell().info([
       "\n",
@@ -46,9 +57,32 @@ defmodule Mix.Tasks.Deploy.Setup do
       "  for the #{config.service_name} service without a password.\n"
     ])
 
+    install_unit? =
+      if install_unit? do
+        true
+      else
+        yes_default_no?(
+          "Install systemd unit for #{config.service_name}? (overwrites if it exists)"
+        )
+      end
+
+    enable? =
+      cond do
+        not install_unit? -> false
+        enable? -> true
+        true -> yes_default_no?("Enable the unit now (systemctl enable, will not start/restart)?")
+      end
+
     if Mix.shell().yes?("Proceed?") do
       setup_script =
         VpsDeploy.sudoers_setup_script(config.vps_user, config.service_name, sudoers_file)
+
+      setup_script =
+        if install_unit? do
+          setup_script <> "\n" <> VpsDeploy.systemd_install_script(config, enable: enable?)
+        else
+          setup_script
+        end
 
       Mix.shell().info([
         IO.ANSI.blue(),
@@ -74,6 +108,15 @@ defmodule Mix.Tasks.Deploy.Setup do
     else
       Mix.shell().info("Aborted.")
     end
+  end
+
+  defp yes_default_no?(message) do
+    answer =
+      Mix.shell().prompt("  #{message} [y/N]:")
+      |> String.trim()
+      |> String.downcase()
+
+    answer in ["y", "yes"]
   end
 
   defp prompt_ssh_user(default_user) do

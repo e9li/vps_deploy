@@ -59,10 +59,24 @@ defmodule VpsDeploy do
 
     excludes = merge_excludes(get(:excludes) || @default_excludes)
     use_database = get(:use_database) != false
+    delete_mix_lock = get(:delete_mix_lock) != false
+    assets = assets_setting()
+    install_assets = get(:install_assets) != false
+    migrate_module = get(:migrate_module) || "#{Macro.camelize(app_name)}.Release"
+    health_path = health_path_setting()
+    release_strategy = get(:release_strategy) || :overwrite
+
+    script_opts = [
+      delete_mix_lock: delete_mix_lock,
+      assets: assets,
+      install_assets: install_assets,
+      migrate_module: migrate_module,
+      health_path: health_path
+    ]
 
     remote_script =
       get(:remote_script) ||
-        default_remote_script(app_name, service_name, deploy_dir, use_database)
+        default_remote_script(app_name, service_name, deploy_dir, use_database, script_opts)
 
     %{
       app_name: app_name,
@@ -72,6 +86,12 @@ defmodule VpsDeploy do
       deploy_dir: deploy_dir,
       excludes: excludes,
       use_database: use_database,
+      delete_mix_lock: delete_mix_lock,
+      assets: assets,
+      install_assets: install_assets,
+      migrate_module: migrate_module,
+      health_path: health_path,
+      release_strategy: release_strategy,
       remote_script: remote_script
     }
   end
@@ -129,15 +149,42 @@ defmodule VpsDeploy do
   end
 
   def default_remote_script(app_name, service_name, deploy_dir, use_database \\ true) do
+    default_remote_script(app_name, service_name, deploy_dir, use_database, [])
+  end
+
+  def default_remote_script(app_name, service_name, deploy_dir, use_database, opts)
+      when is_list(opts) do
     app_name = refute_control_chars!(app_name, :app_name)
     service_name = refute_control_chars!(service_name, :service_name)
     deploy_dir = refute_control_chars!(deploy_dir, :deploy_dir)
+
+    delete_mix_lock = Keyword.get(opts, :delete_mix_lock, true)
+    assets = Keyword.get(opts, :assets, true)
+    install_assets = Keyword.get(opts, :install_assets, true)
+
+    migrate_module =
+      Keyword.get(opts, :migrate_module) || "#{Macro.camelize(app_name)}.Release"
+
+    health_path = Keyword.get(opts, :health_path)
 
     q_dir = shell_quote(deploy_dir)
     q_svc = shell_quote(service_name)
     q_env = shell_quote(Path.join(deploy_dir, ".env"))
     q_release = shell_quote("_build/prod/rel/#{app_name}/bin/#{app_name}")
-    q_migrate = shell_quote("#{Macro.camelize(app_name)}.Release.migrate")
+    q_migrate = shell_quote("#{migrate_module}.migrate")
+
+    mix_lock_block =
+      if delete_mix_lock do
+        """
+        echo "Delete mix.lock..."
+        rm -f mix.lock
+
+        """
+      else
+        ""
+      end
+
+    assets_block = assets_script_block(assets, install_assets)
 
     migrate_block =
       if use_database do
@@ -162,6 +209,8 @@ defmodule VpsDeploy do
         ""
       end
 
+    http_health = http_health_block(health_path, q_env)
+
     """
     set -e
     set -o pipefail 2>/dev/null || true
@@ -178,24 +227,12 @@ defmodule VpsDeploy do
         exit 1
     fi
 
-    #{env_check}echo "Delete mix.lock..."
-    rm -f mix.lock
-
-    echo "Fetching dependencies..."
+    #{env_check}#{mix_lock_block}echo "Fetching dependencies..."
     mix deps.get --only prod
 
-    echo "Installing/Updating esbuild..."
-    MIX_ENV=prod mix esbuild.install
-
-    echo "Installing/Updating Tailwind CLI..."
-    MIX_ENV=prod mix tailwind.install
-
-    echo "Compiling..."
+    #{assets_block}echo "Compiling..."
     MIX_ENV=prod mix compile
-
-    echo "Building assets..."
-    MIX_ENV=prod mix assets.deploy
-
+    #{assets_deploy_block(assets)}
     echo "Creating release..."
     MIX_ENV=prod mix release --overwrite
 
@@ -218,7 +255,7 @@ defmodule VpsDeploy do
     while [ "$n" -lt 30 ]; do
         if sudo -n systemctl is-active --quiet #{q_svc}; then
             echo "Service is running!"
-            exit 0
+            #{http_health}exit 0
         fi
         n=$((n + 1))
         sleep 2
@@ -228,6 +265,67 @@ defmodule VpsDeploy do
     sudo -n systemctl status #{q_svc} --no-pager || true
     exit 1
     """
+  end
+
+  def systemd_unit(config) when is_map(config) do
+    app = config.app_name
+    user = config.vps_user
+    dir = config.deploy_dir
+    bin = "#{dir}/_build/prod/rel/#{app}/bin/#{app}"
+
+    """
+    [Unit]
+    Description=#{app}
+    After=network.target
+
+    [Service]
+    Type=simple
+    User=#{user}
+    WorkingDirectory=#{dir}
+    EnvironmentFile=#{dir}/.env
+    ExecStart=#{bin} start
+    ExecStop=#{bin} stop
+    Restart=on-failure
+    RestartSec=5
+
+    [Install]
+    WantedBy=multi-user.target
+    """
+  end
+
+  def systemd_install_script(config, opts \\ []) do
+    unit_path = "/etc/systemd/system/#{config.service_name}.service"
+    q_path = shell_quote(unit_path)
+    enable? = Keyword.get(opts, :enable, false)
+
+    enable_block =
+      if enable? do
+        """
+        echo "Enabling #{config.service_name}..."
+        systemctl enable #{shell_quote(config.service_name)}
+        """
+      else
+        """
+        echo "Unit installed. Enable later with: systemctl enable #{config.service_name}"
+        """
+      end
+
+    unit_body = String.trim_trailing(systemd_unit(config))
+
+    """
+    echo "Installing systemd unit at #{unit_path}..."
+    TEMP_UNIT=$(mktemp)
+    cat > "$TEMP_UNIT" << 'VPS_DEPLOY_UNIT'
+    """ <>
+      unit_body <>
+      "\nVPS_DEPLOY_UNIT\n" <>
+      """
+      cp "$TEMP_UNIT" #{q_path}
+      chmod 0644 #{q_path}
+      rm -f "$TEMP_UNIT"
+      systemctl daemon-reload
+      #{enable_block}
+      """
   end
 
   def sudoers_setup_script(deploy_user, service_name, sudoers_file \\ nil) do
@@ -291,6 +389,123 @@ defmodule VpsDeploy do
   defp get(key) do
     Application.get_env(:vps_deploy, key)
   end
+
+  defp assets_setting do
+    case get(:assets) do
+      nil -> true
+      true -> true
+      false -> false
+      :detect -> :detect
+      other -> raise "vps_deploy: :assets must be true, false, or :detect, got: #{inspect(other)}"
+    end
+  end
+
+  defp health_path_setting do
+    case get(:health_path) do
+      nil ->
+        nil
+
+      path when is_binary(path) ->
+        refute_control_chars!(path, :health_path)
+
+      other ->
+        raise "vps_deploy: :health_path must be a string or nil, got: #{inspect(other)}"
+    end
+  end
+
+  defp assets_script_block(false, _), do: ""
+  defp assets_script_block(_, false), do: ""
+
+  defp assets_script_block(true, true) do
+    """
+    echo "Installing/Updating esbuild..."
+    MIX_ENV=prod mix esbuild.install
+
+    echo "Installing/Updating Tailwind CLI..."
+    MIX_ENV=prod mix tailwind.install
+
+    """
+  end
+
+  defp assets_script_block(:detect, true) do
+    names = local_dep_names()
+
+    esbuild =
+      if :esbuild in names do
+        """
+        echo "Installing/Updating esbuild..."
+        MIX_ENV=prod mix esbuild.install
+
+        """
+      else
+        ""
+      end
+
+    tailwind =
+      if :tailwind in names do
+        """
+        echo "Installing/Updating Tailwind CLI..."
+        MIX_ENV=prod mix tailwind.install
+
+        """
+      else
+        ""
+      end
+
+    esbuild <> tailwind
+  end
+
+  defp assets_deploy_block(false), do: ""
+
+  defp assets_deploy_block(true) do
+    """
+
+    echo "Building assets..."
+    MIX_ENV=prod mix assets.deploy
+
+    """
+  end
+
+  defp assets_deploy_block(:detect) do
+    names = local_dep_names()
+
+    if :esbuild in names or :tailwind in names do
+      assets_deploy_block(true)
+    else
+      ""
+    end
+  end
+
+  defp local_dep_names do
+    (Mix.Project.config()[:deps] || [])
+    |> Enum.map(fn
+      dep when is_atom(dep) -> dep
+      {name, _} -> name
+      {name, _, _} -> name
+      _ -> nil
+    end)
+    |> Enum.reject(&is_nil/1)
+  end
+
+  defp http_health_block(path, q_env) when is_binary(path) and path != "" do
+    path = if String.starts_with?(path, "/"), do: path, else: "/" <> path
+
+    """
+            echo "HTTP health check (#{path})..."
+            if [ ! -f #{q_env} ]; then
+                echo "Warning: .env not found, skipping HTTP health check"
+            else
+                PORT=$(set -a; . #{q_env}; set +a; printf '%s' "$PORT")
+                if [ -z "$PORT" ]; then
+                    echo "Warning: PORT not set in .env, skipping HTTP health check"
+                else
+                    curl -fsS --max-time 5 "http://127.0.0.1:${PORT}#{path}" >/dev/null
+                fi
+            fi
+    """
+  end
+
+  defp http_health_block(_, _), do: ""
 
   defp refute_control_chars!(value, field) do
     value = to_string(value)

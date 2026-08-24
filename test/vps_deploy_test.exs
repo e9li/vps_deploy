@@ -131,6 +131,76 @@ defmodule VpsDeployTest do
       refute script =~ "Running migrations"
       refute script =~ ".env"
     end
+
+    test "omits mix.lock deletion when delete_mix_lock is false" do
+      script =
+        VpsDeploy.default_remote_script("my_app", "my-app", "/home/deploy/www/my_app", true,
+          delete_mix_lock: false
+        )
+
+      refute script =~ "rm -f mix.lock"
+      assert script =~ "mix deps.get --only prod"
+    end
+
+    test "skips esbuild/tailwind install but still deploys assets when install_assets is false" do
+      script =
+        VpsDeploy.default_remote_script("my_app", "my-app", "/home/deploy/www/my_app", true,
+          install_assets: false
+        )
+
+      refute script =~ "esbuild.install"
+      refute script =~ "tailwind.install"
+      assert script =~ "mix assets.deploy"
+    end
+
+    test "omits asset install when assets is false" do
+      script =
+        VpsDeploy.default_remote_script("my_app", "my-app", "/home/deploy/www/my_app", true,
+          assets: false
+        )
+
+      refute script =~ "esbuild.install"
+      refute script =~ "tailwind.install"
+      refute script =~ "mix assets.deploy"
+      assert script =~ "mix release --overwrite"
+    end
+
+    test "uses a custom migrate module" do
+      script =
+        VpsDeploy.default_remote_script("my_app", "my-app", "/home/deploy/www/my_app", true,
+          migrate_module: "MyApp.CustomRelease"
+        )
+
+      assert script =~ "eval 'MyApp.CustomRelease.migrate'"
+      refute script =~ "MyApp.Release.migrate"
+    end
+
+    test "adds an HTTP health check when health_path is set" do
+      script =
+        VpsDeploy.default_remote_script("my_app", "my-app", "/home/deploy/www/my_app", true,
+          health_path: "/health"
+        )
+
+      assert script =~ "curl -fsS --max-time 5"
+      assert script =~ "/health"
+    end
+  end
+
+  describe "systemd_unit/1" do
+    test "points ExecStart at the Mix release binary" do
+      unit =
+        VpsDeploy.systemd_unit(%{
+          app_name: "my_app",
+          vps_user: "deploy",
+          deploy_dir: "/home/deploy/www/my_app",
+          service_name: "my-app"
+        })
+
+      assert unit =~ "User=deploy"
+      assert unit =~ "EnvironmentFile=/home/deploy/www/my_app/.env"
+      assert unit =~ "ExecStart=/home/deploy/www/my_app/_build/prod/rel/my_app/bin/my_app start"
+      refute unit =~ "VPS_DEPLOY_UNIT"
+    end
   end
 
   describe "sudoers_setup_script/3" do
@@ -174,8 +244,16 @@ defmodule VpsDeployTest do
       assert config.vps_user == "my_app"
       assert config.deploy_dir == "/home/my_app/www/my_app"
       assert config.use_database == true
+      assert config.delete_mix_lock == true
+      assert config.assets == true
+      assert config.install_assets == true
+      assert config.migrate_module == "MyApp.Release"
+      assert config.health_path == nil
+      assert config.release_strategy == :overwrite
       assert ".env" in config.excludes
       assert ".git" in config.excludes
+      assert config.remote_script =~ "rm -f mix.lock"
+      assert config.remote_script =~ "mix esbuild.install"
     end
   end
 end

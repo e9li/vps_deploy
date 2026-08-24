@@ -13,7 +13,7 @@ Add `vps_deploy` to your list of dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:vps_deploy, "~> 0.1.7", only: :dev}
+    {:vps_deploy, "~> 0.1.8", only: :dev}
   ]
 end
 ```
@@ -44,6 +44,21 @@ This will ask you for:
 
 The configuration is written to your `config/config.exs`.
 
+Existing apps that already deploy with 0.1.7 need **no config changes**. New keys below are optional.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `mix deploy.init` | Write `config :vps_deploy` interactively |
+| `mix deploy.setup` | Passwordless sudo for systemctl (optional systemd unit) |
+| `mix deploy.check` | Preflight SSH/sudo/Elixir/`.env` (no rsync, no build) |
+| `mix deploy --dry-run` | Print rsync dest, excludes, and the remote script |
+| `mix deploy` | rsync + remote build + restart |
+| `mix deploy.status` | `systemctl status` |
+| `mix deploy.logs` | last 100 journal lines |
+| `mix deploy.restart` | `systemctl restart` and wait until active |
+
 ## Manual Configuration
 
 You can also add the configuration manually:
@@ -70,7 +85,12 @@ config :vps_deploy,
 | `deploy_dir` | no | `"/home/{vps_user}/www/{app_name}"` | Remote deploy path |
 | `use_database` | no | `true` | Set to `false` to skip Ecto migrations during deploy |
 | `excludes` | no | see defaults below | Files/dirs to exclude from rsync |
-| `remote_script` | no | Phoenix build script | Custom remote build script |
+| `remote_script` | no | Phoenix build script | Custom remote build script (never rewritten) |
+| `delete_mix_lock` | no | `true` | Set `false` to keep `mix.lock` on the server |
+| `assets` | no | `true` | `false` skips esbuild/tailwind/`assets.deploy`; `:detect` runs them only if those deps exist locally |
+| `install_assets` | no | `true` | Set `false` to skip `esbuild.install` / `tailwind.install` (still runs `assets.deploy` unless `assets: false`) |
+| `migrate_module` | no | `{App}.Release` | Module used as `eval "Module.migrate"` |
+| `health_path` | no | unset | After systemd is active, `curl` this path on `127.0.0.1:$PORT` (skipped if `PORT` is missing) |
 
 ### Environment Variable Overrides
 
@@ -102,10 +122,43 @@ mix deploy.setup
 
 This SSHs into your server and creates a sudoers rule so the deploy user can stop/start/restart the application service without a password prompt. You'll be asked for the sudo password once during setup.
 
-If the deploy user doesn't have sudo access yet, specify a user that does:
+It will also ask whether to install a systemd unit (**default: no**, so existing servers are left alone). Force it with:
 
 ```bash
+mix deploy.setup --unit
+mix deploy.setup --unit --enable
 mix deploy.setup --ssh-user root
+```
+
+`--enable` runs `systemctl enable` only (no start/restart).
+
+### First-time server (systemd unit)
+
+If you prefer to write the unit yourself:
+
+```ini
+# /etc/systemd/system/my-app.service
+[Unit]
+Description=my_app
+After=network.target
+
+[Service]
+Type=simple
+User=deploy
+WorkingDirectory=/home/deploy/www/my_app
+EnvironmentFile=/home/deploy/www/my_app/.env
+ExecStart=/home/deploy/www/my_app/_build/prod/rel/my_app/bin/my_app start
+ExecStop=/home/deploy/www/my_app/_build/prod/rel/my_app/bin/my_app stop
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable my-app
 ```
 
 ### Existing projects
