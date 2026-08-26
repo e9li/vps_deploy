@@ -54,7 +54,7 @@ defmodule Mix.Tasks.Deploy.Check do
         errors
 
       {:error, code, out} ->
-        ["SSH failed (exit #{code}): #{short(out)}" | errors]
+        ["SSH failed (exit #{code}): #{CLI.short(out)}" | errors]
     end
   end
 
@@ -97,7 +97,7 @@ defmodule Mix.Tasks.Deploy.Check do
           CLI.log_success("Passwordless sudo for systemctl works")
           errors
         else
-          ["Could not check sudo (exit #{code}): #{short(out)}" | errors]
+          ["Could not check sudo (exit #{code}): #{CLI.short(out)}" | errors]
         end
     end
   end
@@ -115,7 +115,7 @@ defmodule Mix.Tasks.Deploy.Check do
           CLI.log_warn("Systemd unit #{config.service_name} is not installed yet")
           errors
         else
-          CLI.log_warn("Could not read systemd unit (#{short(out)})")
+          CLI.log_warn("Could not read systemd unit (#{CLI.short(out)})")
           errors
         end
     end
@@ -128,7 +128,7 @@ defmodule Mix.Tasks.Deploy.Check do
         errors
 
       {:error, _, out} ->
-        ["elixir not found on the server: #{short(out)}" | errors]
+        ["elixir not found on the server: #{CLI.short(out)}" | errors]
     end
   end
 
@@ -150,13 +150,5 @@ defmodule Mix.Tasks.Deploy.Check do
     else
       errors
     end
-  end
-
-  defp short(text) do
-    text
-    |> to_string()
-    |> String.trim()
-    |> String.replace(~r/\s+/, " ")
-    |> String.slice(0, 200)
   end
 end

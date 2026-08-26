@@ -1,7 +1,7 @@
 defmodule VpsDeploy.MixProject do
   use Mix.Project
 
-  @version "0.1.8"
+  @version "0.1.9"
   @source_url "https://git.e9li.com/e9li/vps_deploy.git"
   @github_url "https://github.com/e9li/vps_deploy"
 

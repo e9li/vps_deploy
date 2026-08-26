@@ -17,12 +17,11 @@ defmodule Mix.Tasks.Deploy.CLI do
     Mix.shell().info([IO.ANSI.red(), "✗ ", msg, IO.ANSI.reset()])
   end
 
-  def parse_deploy_args!(args, extra_strict \\ []) do
-    {opts, rest, invalid} =
-      OptionParser.parse(args, strict: Keyword.merge([dry_run: :boolean], extra_strict))
+  def parse_deploy_args!(args, strict \\ []) do
+    {opts, rest, invalid} = OptionParser.parse(args, strict: strict)
 
     if invalid != [] do
-      Mix.raise("Invalid option: #{inspect(invalid)}")
+      Mix.raise("Invalid option(s): " <> Enum.map_join(invalid, ", ", &elem(&1, 0)))
     end
 
     if rest != [] do
@@ -30,5 +29,13 @@ defmodule Mix.Tasks.Deploy.CLI do
     end
 
     opts
+  end
+
+  def short(text) do
+    text
+    |> to_string()
+    |> String.trim()
+    |> String.replace(~r/\s+/, " ")
+    |> String.slice(0, 200)
   end
 end

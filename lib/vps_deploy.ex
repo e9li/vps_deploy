@@ -64,7 +64,6 @@ defmodule VpsDeploy do
     install_assets = get(:install_assets) != false
     migrate_module = get(:migrate_module) || "#{Macro.camelize(app_name)}.Release"
     health_path = health_path_setting()
-    release_strategy = get(:release_strategy) || :overwrite
 
     script_opts = [
       delete_mix_lock: delete_mix_lock,
@@ -91,7 +90,6 @@ defmodule VpsDeploy do
       install_assets: install_assets,
       migrate_module: migrate_module,
       health_path: health_path,
-      release_strategy: release_strategy,
       remote_script: remote_script
     }
   end

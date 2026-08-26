@@ -1,6 +1,9 @@
 defmodule VpsDeployTest do
   use ExUnit.Case, async: false
 
+  alias Mix.Tasks.Deploy.CLI
+  alias VpsDeploy.Remote
+
   setup do
     old = Application.get_all_env(:vps_deploy)
 
@@ -24,6 +27,16 @@ defmodule VpsDeployTest do
 
     test "escapes embedded single quotes" do
       assert VpsDeploy.shell_quote("it's") == "'it'\"'\"'s'"
+    end
+  end
+
+  describe "default_excludes/0 and safety_excludes/0" do
+    test "safety excludes are part of the defaults" do
+      assert VpsDeploy.safety_excludes() == [".env", ".deploy.lock"]
+
+      for safety <- VpsDeploy.safety_excludes() do
+        assert safety in VpsDeploy.default_excludes()
+      end
     end
   end
 
@@ -224,6 +237,60 @@ defmodule VpsDeployTest do
     end
   end
 
+  describe "Remote.rsync_args/3" do
+    @rsync_config %{
+      vps_user: "deploy",
+      vps_host: "1.2.3.4",
+      deploy_dir: "/home/deploy/www/my_app",
+      excludes: [".env", "_build"]
+    }
+
+    test "builds the real rsync invocation" do
+      args = Remote.rsync_args("/tmp/my_app", @rsync_config)
+
+      assert List.starts_with?(args, ["-avz", "--delete", "-e"])
+      assert Enum.at(args, 3) =~ "ConnectTimeout=10"
+
+      assert Enum.slice(args, -2, 2) == [
+               "/tmp/my_app/",
+               "deploy@1.2.3.4:/home/deploy/www/my_app/"
+             ]
+
+      refute "--dry-run" in args
+
+      pairs = Enum.chunk_every(args, 2, 1, :discard)
+      assert ["--exclude", ".env"] in pairs
+      assert ["--exclude", "_build"] in pairs
+    end
+
+    test "dry_run: true adds only --dry-run and --itemize-changes" do
+      real = Remote.rsync_args("/tmp/my_app", @rsync_config)
+      dry = Remote.rsync_args("/tmp/my_app", @rsync_config, dry_run: true)
+
+      assert dry -- real == ["--dry-run", "--itemize-changes"]
+      assert real -- dry == []
+    end
+  end
+
+  describe "CLI.parse_deploy_args!/2" do
+    test "accepts --dry-run only when the task declares it" do
+      assert CLI.parse_deploy_args!(["--dry-run"], dry_run: :boolean) == [dry_run: true]
+      assert CLI.parse_deploy_args!([], dry_run: :boolean) == []
+    end
+
+    test "rejects --dry-run when the task does not declare it" do
+      assert_raise Mix.Error, ~r/--dry-run/, fn ->
+        CLI.parse_deploy_args!(["--dry-run"])
+      end
+    end
+
+    test "rejects positional arguments" do
+      assert_raise Mix.Error, ~r/Unknown arguments/, fn ->
+        CLI.parse_deploy_args!(["extra"])
+      end
+    end
+  end
+
   describe "config/0" do
     test "requires app_name and vps_host" do
       Application.put_env(:vps_deploy, :app_name, "my_app")
@@ -249,7 +316,6 @@ defmodule VpsDeployTest do
       assert config.install_assets == true
       assert config.migrate_module == "MyApp.Release"
       assert config.health_path == nil
-      assert config.release_strategy == :overwrite
       assert ".env" in config.excludes
       assert ".git" in config.excludes
       assert config.remote_script =~ "rm -f mix.lock"

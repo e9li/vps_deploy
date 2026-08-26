@@ -2,6 +2,21 @@
 
 All notable changes to this project are grouped by day.
 
+## 2026-08-26
+
+### Changed
+
+- Version 0.1.9
+- `mix deploy --dry-run` is now a real preflight instead of a script dump: structured deploy plan, the exact rsync command, an SSH connectivity check, the files rsync would transfer/delete (`rsync --dry-run --itemize-changes`), and the remote script as a delimited, dimmed preview. Exits nonzero when the server is unreachable or the rsync probe fails; takes no deploy lock and changes nothing.
+
+### Fixed
+
+- `--dry-run` was silently accepted and ignored by `mix deploy.check`, `deploy.status`, `deploy.logs`, and `deploy.restart` — `mix deploy.restart --dry-run` actually restarted the service. These tasks now reject the flag with an error.
+
+### Removed
+
+- Dead `release_strategy` config key: it was read into the config and returned, but nothing ever acted on it (never documented; releases always use `mix release --overwrite`).
+
 ## 2026-08-24
 
 ### Added

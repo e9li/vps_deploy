@@ -30,3 +30,6 @@ erl_crash.dump
 vps_deploy-*.tar
 
 mix.lock
+
+# Internal planning notes, not published.
+ROADMAP.md

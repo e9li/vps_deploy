@@ -37,16 +37,20 @@ defmodule VpsDeploy.Remote do
     run("ssh", ssh_args(config, remote_command), into: "")
   end
 
-  def rsync!(project_root, config) do
+  def rsync_args(project_root, config, opts \\ []) do
     exclude_args = Enum.flat_map(config.excludes, &["--exclude", &1])
     ssh_e = "ssh -o ConnectTimeout=10 -o ServerAliveInterval=5"
+    dry = if opts[:dry_run], do: ["--dry-run", "--itemize-changes"], else: []
 
-    args =
-      ["-avz", "--delete", "-e", ssh_e] ++
-        exclude_args ++
-        ["#{project_root}/", "#{config.vps_user}@#{config.vps_host}:#{config.deploy_dir}/"]
+    ["-avz", "--delete"] ++
+      dry ++
+      ["-e", ssh_e] ++
+      exclude_args ++
+      ["#{project_root}/", "#{config.vps_user}@#{config.vps_host}:#{config.deploy_dir}/"]
+  end
 
-    run!("rsync", args)
+  def rsync!(project_root, config) do
+    run!("rsync", rsync_args(project_root, config))
   end
 
   def with_lock(config, fun) do

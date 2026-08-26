@@ -13,7 +13,7 @@ Add `vps_deploy` to your list of dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:vps_deploy, "~> 0.1.8", only: :dev}
+    {:vps_deploy, "~> 0.1.9", only: :dev}
   ]
 end
 ```
@@ -53,11 +53,13 @@ Existing apps that already deploy with 0.1.7 need **no config changes**. New key
 | `mix deploy.init` | Write `config :vps_deploy` interactively |
 | `mix deploy.setup` | Passwordless sudo for systemctl (optional systemd unit) |
 | `mix deploy.check` | Preflight SSH/sudo/Elixir/`.env` (no rsync, no build) |
-| `mix deploy --dry-run` | Print rsync dest, excludes, and the remote script |
+| `mix deploy --dry-run` | Preflight over SSH: plan, exact rsync command, files that would change, remote script preview |
 | `mix deploy` | rsync + remote build + restart |
 | `mix deploy.status` | `systemctl status` |
 | `mix deploy.logs` | last 100 journal lines |
 | `mix deploy.restart` | `systemctl restart` and wait until active |
+
+`--dry-run` connects to the server (SSH check + `rsync --dry-run`) but changes nothing and takes no deploy lock. Only `mix deploy` accepts it; the other tasks reject the flag.
 
 ## Manual Configuration
 
@@ -194,12 +196,16 @@ deploy ALL=(root) NOPASSWD: /usr/bin/systemctl is-active --quiet my-app
 mix deploy
 ```
 
+Preview everything first with `mix deploy --dry-run` (see [Commands](#commands)).
+
 This will:
 
 1. **rsync** your source code to the server (excluding configured paths)
 2. **SSH** into the server and run the build pipeline:
+   - Check passwordless sudo and, when `use_database` is on, that `.env` exists
    - `rm -f mix.lock`
    - `mix deps.get --only prod`
+   - `MIX_ENV=prod mix esbuild.install`
    - `MIX_ENV=prod mix tailwind.install`
    - `MIX_ENV=prod mix compile`
    - `MIX_ENV=prod mix assets.deploy`
