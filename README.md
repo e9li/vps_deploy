@@ -349,10 +349,8 @@ scripts during tests. Forgejo runs `.forgejo/workflows/verify.yml` on the
 contention, builds the docs and builds the Hex package locally. No tag or
 publishing credentials are required.
 
-The optional **Run workflow** action in GitHub's CI workflow creates two
-deployments of a generated Phoenix app on a disposable Ubuntu runner. It
-exercises loopback SSH, rsync, sudoers, systemd, PostgreSQL migrations, readiness
-and repeat deployment. This job requires a GitHub-hosted VM and no VPS credentials.
+Forgejo runs ShellCheck on `test/support/linux_smoke.sh`. The full deployment
+smoke test is disabled because it requires a disposable VM with systemd.
 
 ### Issues
 
