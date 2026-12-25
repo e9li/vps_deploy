@@ -32,7 +32,7 @@ defmodule VpsDeployTest do
 
   describe "default_excludes/0 and safety_excludes/0" do
     test "safety excludes are part of the defaults" do
-      assert VpsDeploy.safety_excludes() == [".env", ".deploy.lock"]
+      assert VpsDeploy.safety_excludes() == [".env", ".deploy.lock", ".releases", ".vps_deploy"]
 
       for safety <- VpsDeploy.safety_excludes() do
         assert safety in VpsDeploy.default_excludes()
@@ -220,8 +220,9 @@ defmodule VpsDeployTest do
   describe "sudoers_setup_script/3" do
     test "quotes the destination path and cleans up the temp file" do
       script = VpsDeploy.sudoers_setup_script("deploy", "my-app")
-      assert script =~ "cp \"$TEMP_FILE\" '/etc/sudoers.d/my-app'"
-      assert script =~ "trap 'rm -f \"$TEMP_FILE\"' EXIT"
+      assert script =~ "target='/etc/sudoers.d/my-app'"
+      assert script =~ "mv -f \"$candidate\" \"$target\""
+      assert script =~ "trap 'for stage"
       assert script =~ "visudo -cf"
     end
 
@@ -293,6 +294,49 @@ defmodule VpsDeployTest do
   end
 
   describe "config/0" do
+    test "extra_excludes extends defaults without dropping uploads" do
+      Application.put_env(:vps_deploy, :app_name, "demo")
+      Application.put_env(:vps_deploy, :vps_host, "demo.example")
+      Application.put_env(:vps_deploy, :extra_excludes, ["cache", "priv/uploads"])
+      config = VpsDeploy.config()
+      assert "cache" in config.excludes
+      assert "_build" in config.excludes
+      assert "priv/uploads" in config.excludes
+      assert config.excludes == Enum.uniq(config.excludes)
+    end
+
+    test "invalid configuration fails before any remote command" do
+      Application.put_env(:vps_deploy, :app_name, "demo")
+      Application.put_env(:vps_deploy, :vps_host, "demo.example")
+
+      for {key, value} <- [
+            use_database: "false",
+            health_path: "https://example.com",
+            health_timeout: -1,
+            lock: true,
+            service_name: "../foo",
+            migrate_module: "a.b()",
+            extra_excludes: "cache",
+            remote_script: "  ",
+            deploy_dir: "/"
+          ] do
+        Application.put_env(:vps_deploy, key, value)
+        assert_raise RuntimeError, ~r/#{key}/, &VpsDeploy.config/0
+        Application.delete_env(:vps_deploy, key)
+      end
+    end
+
+    test "database-free apps can still require runtime environment" do
+      Application.put_env(:vps_deploy, :app_name, "demo")
+      Application.put_env(:vps_deploy, :vps_host, "demo.example")
+      Application.put_env(:vps_deploy, :use_database, false)
+      assert VpsDeploy.systemd_unit(VpsDeploy.config()) =~ "EnvironmentFile=-/"
+      Application.put_env(:vps_deploy, :require_env, true)
+      assert VpsDeploy.systemd_unit(VpsDeploy.config()) =~ "EnvironmentFile=/"
+      assert VpsDeploy.config().remote_script =~ ".env missing"
+      refute VpsDeploy.config().remote_script =~ "Running migrations"
+    end
+
     test "requires app_name and vps_host" do
       Application.put_env(:vps_deploy, :app_name, "my_app")
 

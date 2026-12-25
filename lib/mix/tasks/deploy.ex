@@ -39,6 +39,12 @@ defmodule Mix.Tasks.Deploy do
     config = VpsDeploy.config()
     project_root = File.cwd!()
 
+    unless "_build" in config.excludes do
+      CLI.log_warn(
+        "Custom excludes omit _build. rsync --delete may replace the live release. Consider extra_excludes."
+      )
+    end
+
     if opts[:dry_run] do
       dry_run(project_root, config)
     else
@@ -81,18 +87,18 @@ defmodule Mix.Tasks.Deploy do
     Remote.find_executable!("ssh")
     Remote.find_executable!("rsync")
 
-    CLI.log_step("Checking SSH connectivity...")
+    CLI.log_step("Checking SSH connectivity and destination...")
 
-    case Remote.ssh_capture(config, "true") do
+    case Remote.ssh_capture(config, VpsDeploy.Validation.destination_probe(config.deploy_dir)) do
       {:ok, _} ->
         CLI.log_success("SSH login works (#{config.vps_user}@#{config.vps_host})")
 
       {:error, code, out} ->
         CLI.log_error(
-          "Cannot reach #{config.vps_user}@#{config.vps_host} (ssh exit #{code}): #{CLI.short(out)}"
+          "Destination check failed for #{config.vps_user}@#{config.vps_host} (ssh exit #{code}): #{CLI.short(out)}"
         )
 
-        Mix.raise("mix deploy --dry-run aborted: SSH connection failed")
+        Mix.raise("mix deploy --dry-run aborted: SSH or destination check failed")
     end
 
     CLI.log_step("Files that would be transferred/deleted (rsync --dry-run)...")

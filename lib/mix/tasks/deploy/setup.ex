@@ -11,7 +11,7 @@ defmodule Mix.Tasks.Deploy.Setup do
 
       mix deploy.setup
 
-  You will be prompted for the sudo password on the server once during setup.
+  SSH provides a terminal for sudo to prompt directly if authentication is required.
   After that, `mix deploy` will work without password prompts.
 
   ## Options
@@ -22,6 +22,7 @@ defmodule Mix.Tasks.Deploy.Setup do
       mix deploy.setup --ssh-user root
       mix deploy.setup --unit
       mix deploy.setup --unit --enable
+      mix deploy.setup --unit --force
   """
 
   use Mix.Task
@@ -29,17 +30,17 @@ defmodule Mix.Tasks.Deploy.Setup do
 
   @impl Mix.Task
   def run(args) do
-    config = VpsDeploy.config()
-
     opts =
       CLI.parse_deploy_args!(args,
         ssh_user: :string,
         unit: :boolean,
-        enable: :boolean
+        enable: :boolean,
+        force: :boolean
       )
 
+    config = VpsDeploy.config()
     ssh_user = opts[:ssh_user] || prompt_ssh_user(config.vps_user)
-    sudoers_file = "/etc/sudoers.d/#{config.service_name}"
+    sudoers_file = VpsDeploy.Sudoers.path(config.service_name)
     install_unit? = opts[:unit] || opts[:enable] || false
     enable? = opts[:enable] || false
 
@@ -60,9 +61,7 @@ defmodule Mix.Tasks.Deploy.Setup do
       if install_unit? do
         true
       else
-        yes_default_no?(
-          "Install systemd unit for #{config.service_name}? (overwrites if it exists)"
-        )
+        yes_default_no?("Install systemd unit for #{config.service_name}?")
       end
 
     enable? =
@@ -72,16 +71,16 @@ defmodule Mix.Tasks.Deploy.Setup do
         true -> yes_default_no?("Enable the unit now (systemctl enable, will not start/restart)?")
       end
 
+    if opts[:force],
+      do: CLI.log_warn("Existing files will be backed up and replaced if different.")
+
     if Mix.shell().yes?("Proceed?") do
       setup_script =
-        VpsDeploy.sudoers_setup_script(config.vps_user, config.service_name, sudoers_file)
-
-      setup_script =
-        if install_unit? do
-          setup_script <> "\n" <> VpsDeploy.systemd_install_script(config, enable: enable?)
-        else
-          setup_script
-        end
+        VpsDeploy.Scripts.Setup.script(config,
+          unit: install_unit?,
+          enable: enable?,
+          force: opts[:force]
+        )
 
       CLI.log_step("Configuring sudoers on the server...")
 
@@ -117,74 +116,15 @@ defmodule Mix.Tasks.Deploy.Setup do
     if input == "", do: default_user, else: input
   end
 
-  defp prompt_password(prompt) do
-    echo_off? = stty(["-echo"])
-
-    try do
-      IO.write(:stderr, prompt <> " ")
-
-      case IO.gets("") do
-        :eof ->
-          Mix.raise("No password provided")
-
-        line ->
-          line |> to_string() |> String.trim_trailing()
-      end
-    after
-      if echo_off?, do: stty(["echo"])
-      IO.write(:stderr, "\n")
-    end
-  end
-
-  defp stty(args) do
-    case System.cmd("stty", args, stderr_to_stdout: true) do
-      {_, 0} -> true
-      _ -> false
-    end
-  end
-
   defp run_ssh_setup(ssh_user, vps_host, script) do
-    password = prompt_password("[sudo] password for #{ssh_user}@#{vps_host}:")
-    ssh = System.find_executable("ssh") || Mix.raise("ssh executable not found in PATH")
-    sh = System.find_executable("sh") || Mix.raise("sh executable not found in PATH")
-    ssh_args = VpsDeploy.ssh_connect_args(ssh_user, vps_host) ++ ["sudo -S bash -s"]
+    ssh = VpsDeploy.Remote.find_executable!("ssh")
+    args = VpsDeploy.Scripts.Setup.ssh_args(ssh_user, vps_host, script)
+    # Keep the terminal's standard descriptors attached directly to OpenSSH.
+    port = Port.open({:spawn_executable, ssh}, [:nouse_stdio, :exit_status, args: args])
 
-    with_secret_file(password <> "\n" <> script, fn path ->
-      # stdin redirect via sh positional args so the password never hits the command line
-      case System.cmd(
-             sh,
-             [
-               "-c",
-               "ssh_bin=$1; file=$2; shift 2; exec \"$ssh_bin\" \"$@\" < \"$file\"",
-               "sh",
-               ssh,
-               path
-             ] ++ ssh_args,
-             into: IO.stream(:stdio, :line),
-             stderr_to_stdout: true
-           ) do
-        {_, 0} -> :ok
-        {_, status} -> {:error, status}
-      end
-    end)
-  end
-
-  defp with_secret_file(content, fun) do
-    path =
-      Path.join(
-        System.tmp_dir!(),
-        "vps_deploy_#{System.system_time(:nanosecond)}_#{:erlang.unique_integer([:positive])}"
-      )
-
-    {:ok, fd} = :file.open(path, [:write, :exclusive, :raw, {:mode, 0o600}])
-
-    try do
-      :ok = :file.write(fd, content)
-      :ok = :file.close(fd)
-      fun.(path)
-    after
-      :file.close(fd)
-      File.rm(path)
+    receive do
+      {^port, {:exit_status, 0}} -> :ok
+      {^port, {:exit_status, status}} -> {:error, status}
     end
   end
 end

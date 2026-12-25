@@ -38,6 +38,11 @@ defmodule VpsDeploy.Remote do
   end
 
   def rsync_args(project_root, config, opts \\ []) do
+    dir = VpsDeploy.Validation.dir!(config.deploy_dir)
+
+    host =
+      if String.contains?(config.vps_host, ":"), do: "[#{config.vps_host}]", else: config.vps_host
+
     exclude_args = Enum.flat_map(config.excludes, &["--exclude", &1])
     ssh_e = "ssh -o ConnectTimeout=10 -o ServerAliveInterval=5"
     dry = if opts[:dry_run], do: ["--dry-run", "--itemize-changes"], else: []
@@ -46,7 +51,7 @@ defmodule VpsDeploy.Remote do
       dry ++
       ["-e", ssh_e] ++
       exclude_args ++
-      ["#{project_root}/", "#{config.vps_user}@#{config.vps_host}:#{config.deploy_dir}/"]
+      ["#{project_root}/", "#{config.vps_user}@#{host}:#{dir}/"]
   end
 
   def rsync!(project_root, config) do

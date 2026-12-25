@@ -44,6 +44,7 @@ defmodule Mix.Tasks.Deploy.Check do
     problem() { echo "ERROR: $*"; errors=$((errors+1)); }
     warn() { echo "Warning: $*"; warnings=$((warnings+1)); }
     echo "SSH login works"
+    #{VpsDeploy.Validation.destination_probe(config.deploy_dir)}
     for tool in #{tools}; do
       if command -v "$tool" >/dev/null 2>&1; then echo "$tool found"; else problem "$tool not found in PATH"; fi
     done
@@ -73,7 +74,7 @@ defmodule Mix.Tasks.Deploy.Check do
     fi
     bin="$dir"/#{VpsDeploy.shell_quote("_build/prod/rel/#{config.app_name}/bin/#{config.app_name}")}
     if [ -x "$bin" ]; then echo "Installed release: $bin"; fi
-    #{if config.use_database, do: "[ -f \"$dir/.env\" ] && [ -r \"$dir/.env\" ] || problem 'Missing or unreadable .env for migrations'"}
+    #{if config.require_env, do: "[ -f \"$dir/.env\" ] && [ -r \"$dir/.env\" ] || problem 'Missing or unreadable .env'"}
     sudo -n systemctl is-active --quiet #{svc} 2>/dev/null
     case $? in
       0) echo "Service active" ;;

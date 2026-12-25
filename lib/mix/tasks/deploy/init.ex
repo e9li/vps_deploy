@@ -28,6 +28,11 @@ defmodule Mix.Tasks.Deploy.Init do
     deploy_dir = prompt("Deploy directory on server", "/home/#{vps_user}/www/#{app_name}")
     use_database = Mix.shell().yes?("  Use database (Ecto)?")
 
+    VpsDeploy.Validation.name!(app_name, :app_name)
+    VpsDeploy.Validation.name!(service_name, :service_name)
+    VpsDeploy.ssh_connect_args(vps_user, vps_host)
+    VpsDeploy.Validation.dir!(deploy_dir)
+
     CLI.log_step("Default excludes:")
     Mix.shell().info(Enum.map_join(VpsDeploy.default_excludes(), "\n", &"  - #{&1}"))
 
@@ -41,7 +46,7 @@ defmodule Mix.Tasks.Deploy.Init do
       if extra_excludes == [] do
         nil
       else
-        VpsDeploy.default_excludes() ++ extra_excludes
+        extra_excludes
       end
 
     CLI.log_step("Configuration summary:")
@@ -53,9 +58,7 @@ defmodule Mix.Tasks.Deploy.Init do
     Mix.shell().info("  Use database:   #{use_database}")
 
     if excludes do
-      Mix.shell().info(
-        "  Excludes:       #{length(excludes)} items (defaults + #{length(extra_excludes)} custom)"
-      )
+      Mix.shell().info("  Excludes:       defaults + #{length(extra_excludes)} custom")
     else
       Mix.shell().info("  Excludes:       defaults")
     end
@@ -179,7 +182,7 @@ defmodule Mix.Tasks.Deploy.Init do
         excludes_str = inspect(excludes, limit: :infinity, pretty: true, width: 80)
 
         List.update_at(lines, -1, &(&1 <> ",")) ++
-          ["  excludes: #{excludes_str}"]
+          ["  extra_excludes: #{excludes_str}"]
       else
         lines
       end

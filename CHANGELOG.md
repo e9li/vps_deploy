@@ -2,6 +2,13 @@
 
 All notable changes to this project are grouped by day.
 
+## 0.1.11 — 2026-12-25
+
+- Setup leaves password handling to SSH/sudo. It stages and validates files, shows differences and requires `--force` to replace changed files with backups.
+- Fixed sudoers rules for short or dotted service names. New database-free units support optional `.env`; `require_env: true` keeps it mandatory.
+- `extra_excludes` extends existing patterns. Protect `.releases` and `.vps_deploy` and warn when custom exclusions omit `_build`.
+- Upgrade: no setup required for working installations. Check paths and option types with `mix deploy.check`; unsafe destinations, unsupported characters and invalid types now fail early.
+
 ## 0.1.10 — 2026-12-25
 
 - Deploy and restart share a remote lock and retry HTTP readiness within a configurable deadline.
@@ -58,7 +65,7 @@ All notable changes to this project are grouped by day.
 - `systemctl stop … || true` ignored real stop failures; inactive units are still skipped so first-start deploys work
 - Remote script interpolated `app_name` / `service_name` / `deploy_dir` unquoted
 - `mix deploy.setup` ran `scp`/`ssh` through a shell string and a predictable `/tmp/vps_deploy_setup.sh` path
-- Sudo password was written to a temp file (now piped to `sudo -S bash -s`; echo hidden with `stty -echo`)
+- Setup used `sudo -S bash -s` with temporary input and attempted to hide terminal echo. See 0.1.11 for its replacement.
 - Overridden `excludes` could omit `.env`, so `rsync --delete` could wipe the server env file
 - Failed migrate after stop left the service down with no restart attempt
 

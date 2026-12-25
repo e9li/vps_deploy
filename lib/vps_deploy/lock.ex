@@ -35,12 +35,13 @@ defmodule VpsDeploy.Lock do
           """
       end
 
-    "mkdir -p #{shell_quote(dir)} || exit 1\nscript=#{shell_quote(script)}\n" <> acquire
+    VpsDeploy.Validation.destination_probe(dir) <>
+      "mkdir -p #{shell_quote(dir)} || exit 1\nscript=#{shell_quote(script)}\n" <> acquire
   end
 
   def run(config, script, before_run) do
     mode = Map.get(config, :lock, :auto)
-    args = Remote.ssh_args(config, command(config.deploy_dir, mode, script))
+    args = ["-T" | Remote.ssh_args(config, command(config.deploy_dir, mode, script))]
 
     port =
       Port.open(

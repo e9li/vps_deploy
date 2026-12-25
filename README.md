@@ -13,7 +13,7 @@ Add `vps_deploy` to your list of dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:vps_deploy, "~> 0.1.10", only: :dev}
+    {:vps_deploy, "~> 0.1.11", only: :dev}
   ]
 end
 ```
@@ -44,7 +44,18 @@ This will ask you for:
 
 The configuration is written to your `config/config.exs`.
 
-Existing apps that already deploy with 0.1.7 need **no config changes**. New keys below are optional.
+### Upgrading existing applications
+
+Keep your existing systemd unit, sudoers rules and deploy configuration. Update the
+dependency and run `mix deploy.check` and `mix deploy --dry-run` before the first
+deploy. There is no server migration. Existing custom scripts and the default
+`mix.lock` behavior are preserved.
+
+Deployment uses `rsync --delete`. Use an absolute, dedicated application
+directory with simple path components (letters, numbers, `_`, `.`, `+`, `@`, `-`).
+Relative paths, traversal, home directories and shared roots such as `/var/www`
+are rejected. Check paths containing symlinks before upgrading. Use actual
+booleans in configuration, e.g. `false` rather than `"false"`.
 
 ## Commands
 
@@ -86,7 +97,9 @@ config :vps_deploy,
 | `vps_host` | yes | — | Server IP or hostname |
 | `deploy_dir` | no | `"/home/{vps_user}/www/{app_name}"` | Remote deploy path |
 | `use_database` | no | `true` | Set to `false` to skip Ecto migrations during deploy |
+| `require_env` | no | `use_database` | Require `.env` even without migrations. Migrations always require it. Existing systemd units retain their own requirements. |
 | `excludes` | no | see defaults below | Files/dirs to exclude from rsync |
+| `extra_excludes` | no | `[]` | Append patterns to defaults or to custom `excludes` |
 | `remote_script` | no | Phoenix build script | Custom remote build script (never rewritten) |
 | `delete_mix_lock` | no | `true` | Set `false` to keep `mix.lock` on the server |
 | `assets` | no | `true` | `false` skips esbuild/tailwind/`assets.deploy`; `:detect` runs them only if those deps exist locally |
@@ -119,10 +132,13 @@ VPS_HOST=staging.example.com mix deploy
 erl_crash.dump scripts .DS_Store
 priv/static/files priv/static/uploads priv/uploads
 AGENTS.md
-.deploy.lock
+.deploy.lock .releases .vps_deploy
 ```
 
-Setting `excludes` still replaces the default list (existing configs keep working). `.env` and `.deploy.lock` are always excluded on top of that, so `rsync --delete` cannot wipe server secrets or a deploy in progress.
+Setting `excludes` still replaces the default list. `.env`, `.deploy.lock`,
+`.releases` and `.vps_deploy` are always protected. Prefer `extra_excludes: ["node_modules"]`
+to retain protection for `_build` and uploaded files. Review custom exclusions
+carefully: unprotected files on the server can be replaced or deleted.
 
 ## Server Setup (first time)
 
@@ -132,7 +148,9 @@ Before your first deploy, configure passwordless sudo for systemctl commands:
 mix deploy.setup
 ```
 
-This SSHs into your server and creates a sudoers rule so the deploy user can stop/start/restart the application service without a password prompt. You'll be asked for the sudo password once during setup.
+This SSHs into your server and creates a sudoers rule for the service. Run setup
+from a terminal. SSH gives sudo control of authentication if needed. The library
+does not read or store the password. With `--ssh-user root`, setup runs directly.
 
 It will also ask whether to install a systemd unit (**default: no**, so existing servers are left alone). Force it with:
 
@@ -143,6 +161,14 @@ mix deploy.setup --ssh-user root
 ```
 
 `--enable` runs `systemctl enable` only (no start/restart).
+
+Setup validates staged files with `visudo` and, for units, `systemd-analyze verify`.
+Before the first build it substitutes `/bin/true` in the verification copy only.
+If files differ, review the diff. Re-run with `--force` to back up and replace
+them. This applies to both sudoers and the requested unit. Never overwrite a
+custom unit without checking its settings. Each file is replaced atomically.
+Generated units for `use_database: false` load `.env` if present unless you set
+`require_env: true`.
 
 ### First-time server (systemd unit)
 
@@ -175,7 +201,7 @@ sudo systemctl enable my-app
 
 ### Existing projects
 
-If you have projects already deployed before this update, update the dependency and run setup:
+If passwordless sudo is already working, skip setup. Otherwise:
 
 ```bash
 mix deps.update vps_deploy
@@ -299,8 +325,10 @@ Instead:
 - Elixir and Erlang installed on the server
 - A systemd service configured for your app
 - SSH key-based authentication
+- rsync locally and remotely; `flock` (util-linux) recommended on the server
+- curl for optional HTTP checks; Bash, visudo and systemd tools for setup
 - Passwordless sudo for systemctl commands (run `mix deploy.setup`)
-- A `.env` file at the deploy directory with runtime environment variables
+- A `.env` file when required by migrations, your service or runtime configuration
 
 ## License
 
