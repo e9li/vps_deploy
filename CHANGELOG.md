@@ -2,6 +2,13 @@
 
 All notable changes to this project are grouped by day.
 
+## 0.1.12 — 2026-12-25
+
+- Split configuration, shell quoting, transfer arguments and generated scripts into focused modules. Preserved the public `VpsDeploy` helpers and configuration map.
+- Added executable tests for the Mix tasks, lock protocol, HTTP retries, migration failures and setup file replacement. CI covers Elixir 1.15/OTP 26 and 1.20/OTP 29, ShellCheck, coverage and documentation.
+- `deploy.check` warns about unknown settings and distinguishes missing units from inactive services.
+- Upgrade: no new configuration or server changes. When updating from 0.1.9, review the 0.1.11 destination and setup safeguards below.
+
 ## 0.1.11 — 2026-12-25
 
 - Setup leaves password handling to SSH/sudo. It stages and validates files, shows differences and requires `--force` to replace changed files with backups.

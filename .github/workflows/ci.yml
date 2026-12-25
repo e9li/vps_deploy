@@ -1,0 +1,45 @@
+name: CI
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        include:
+          - elixir: "1.15.8"
+            otp: "26"
+          - elixir: "1.20"
+            otp: "29"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: ${{ matrix.otp }}
+          elixir-version: ${{ matrix.elixir }}
+      - run: shellcheck --version
+      - run: shellcheck --severity=warning test/support/linux_smoke.sh
+      - run: flock --version
+      - run: MIX_ENV=test mix deps.get --only test
+      - run: MIX_ENV=test mix compile --warnings-as-errors
+      - if: matrix.otp == '26'
+        run: mix test --warnings-as-errors
+      - if: matrix.otp == '29'
+        run: |
+          mix test --cover --warnings-as-errors
+          mix deps.get
+          mix format --check-formatted
+          mix docs --warnings-as-errors
+
+  smoke:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: "29"
+          elixir-version: "1.20"
+      - run: bash test/support/linux_smoke.sh

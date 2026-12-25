@@ -42,7 +42,7 @@ defmodule VpsDeploy.Systemd do
     chmod 0644 "$candidate"
     # On first install the executable is built by the subsequent deploy.
     verify="$stage/#{filename}"
-    if [ -x #{VpsDeploy.shell_quote("#{config.deploy_dir}/_build/prod/rel/#{config.app_name}/bin/#{config.app_name}")} ]; then
+    if [ -x #{VpsDeploy.Shell.shell_quote("#{config.deploy_dir}/_build/prod/rel/#{config.app_name}/bin/#{config.app_name}")} ]; then
       cp "$candidate" "$verify"
     else
       sed -E 's#^(Exec(Start|Stop)=).*#\\1/bin/true#' "$candidate" > "$verify"

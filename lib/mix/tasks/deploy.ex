@@ -184,9 +184,7 @@ defmodule Mix.Tasks.Deploy do
   defp print_rsync_command(args) do
     command =
       ["rsync" | args]
-      |> Enum.map_join(" ", fn arg ->
-        if arg =~ ~r/[\s'"]/, do: VpsDeploy.shell_quote(arg), else: arg
-      end)
+      |> Enum.map_join(" ", &VpsDeploy.Shell.display_arg/1)
 
     CLI.log_step("Rsync command")
     Mix.shell().info("  #{command}")

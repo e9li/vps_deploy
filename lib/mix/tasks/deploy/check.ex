@@ -14,6 +14,10 @@ defmodule Mix.Tasks.Deploy.Check do
     config = VpsDeploy.config()
     CLI.log_step("Checking #{config.vps_user}@#{config.vps_host}...")
 
+    for key <- VpsDeploy.Config.unknown_options() do
+      CLI.log_warn("Unrecognized :vps_deploy option #{inspect(key)} (ignored)")
+    end
+
     for name <- ["ssh", "rsync"] do
       Remote.find_executable!(name)
       CLI.log_success("Local #{name} found")
@@ -79,7 +83,12 @@ defmodule Mix.Tasks.Deploy.Check do
     case $? in
       0) echo "Service active" ;;
       3) state=$(systemctl is-active #{svc} 2>/dev/null)
-         warn "Service state: ${state:-inactive}" ;;
+         load=$(systemctl show -p LoadState --value #{svc} 2>/dev/null)
+         if [ "$load" = not-found ]; then
+           warn "Service not installed; run mix deploy.setup --unit"
+         else
+           warn "Service state: ${state:-inactive}"
+         fi ;;
       4) warn "Service not installed; run mix deploy.setup --unit" ;;
       *) problem "Cannot query service via passwordless sudo; check mix deploy.setup" ;;
     esac

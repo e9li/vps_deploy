@@ -15,16 +15,10 @@ defmodule Mix.Tasks.Deploy.Restart do
   def run(args) do
     CLI.parse_deploy_args!(args)
     config = VpsDeploy.config()
-    svc = VpsDeploy.shell_quote(config.service_name)
 
     CLI.log_step("Restarting #{config.service_name}...")
 
-    script = """
-    set -e
-    sudo -n systemctl restart #{svc}
-    #{VpsDeploy.HealthCheck.script(config.service_name, config.deploy_dir, config)}
-    """
-
+    script = VpsDeploy.Scripts.Restart.script(config)
     VpsDeploy.Lock.run(config, script, fn -> :ok end)
 
     CLI.log_success("Restarted #{config.service_name}")

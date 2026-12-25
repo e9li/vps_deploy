@@ -1,5 +1,14 @@
 defmodule VpsDeploy.Remote do
   @moduledoc false
+  alias VpsDeploy.{Rsync, Validation}
+
+  def ssh_options, do: ["-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=5"]
+
+  def ssh_connect_args(user, host) do
+    user = Validation.name!(user, :vps_user)
+    host = Validation.name!(host, :vps_host)
+    ssh_options() ++ ["#{user}@#{host}"]
+  end
 
   def find_executable!(name) do
     System.find_executable(name) || Mix.raise("#{name} executable not found in PATH")
@@ -26,7 +35,7 @@ defmodule VpsDeploy.Remote do
   end
 
   def ssh_args(config, remote_command) do
-    VpsDeploy.ssh_connect_args(config.vps_user, config.vps_host) ++ [remote_command]
+    ssh_connect_args(config.vps_user, config.vps_host) ++ [remote_command]
   end
 
   def ssh!(config, remote_command, opts \\ []) do
@@ -37,26 +46,8 @@ defmodule VpsDeploy.Remote do
     run("ssh", ssh_args(config, remote_command), into: "")
   end
 
-  def rsync_args(project_root, config, opts \\ []) do
-    dir = VpsDeploy.Validation.dir!(config.deploy_dir)
-
-    host =
-      if String.contains?(config.vps_host, ":"), do: "[#{config.vps_host}]", else: config.vps_host
-
-    exclude_args = Enum.flat_map(config.excludes, &["--exclude", &1])
-    ssh_e = "ssh -o ConnectTimeout=10 -o ServerAliveInterval=5"
-    dry = if opts[:dry_run], do: ["--dry-run", "--itemize-changes"], else: []
-
-    ["-avz", "--delete"] ++
-      dry ++
-      ["-e", ssh_e] ++
-      exclude_args ++
-      ["#{project_root}/", "#{config.vps_user}@#{host}:#{dir}/"]
-  end
-
-  def rsync!(project_root, config) do
-    run!("rsync", rsync_args(project_root, config))
-  end
+  defdelegate rsync_args(project_root, config, opts \\ []), to: Rsync, as: :args
+  defdelegate rsync!(project_root, config), to: Rsync, as: :sync!
 
   def with_lock(config, fun) do
     VpsDeploy.Lock.run(config, ":", fun)

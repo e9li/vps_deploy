@@ -1,7 +1,7 @@
 defmodule VpsDeploy.Lock do
   @moduledoc false
   alias VpsDeploy.Remote
-  import VpsDeploy, only: [shell_quote: 1]
+  import VpsDeploy.Shell, only: [shell_quote: 1]
 
   # Keep the build inside the lock holder's SSH session. A dropped connection
   # during rsync cannot authorize a build in a separate, now unlocked session.
@@ -65,7 +65,7 @@ defmodule VpsDeploy.Lock do
 
       result = before_run.()
       authorize(port)
-      confirm_start(port, "")
+      confirm_start(port, "", Map.get(config, :lock_timeout, 30) * 1000)
       result
     after
       send(port, {self(), :close})
@@ -100,12 +100,12 @@ defmodule VpsDeploy.Lock do
     ArgumentError -> Mix.raise("Lost deploy lock during preparation; remote script not started")
   end
 
-  defp confirm_start(port, buffer) do
+  defp confirm_start(port, buffer, timeout) do
     receive do
       {^port, {:data, data}} ->
         case String.split(buffer <> data, "VPS_DEPLOY_RUNNING\n", parts: 2) do
           [pending] ->
-            confirm_start(port, pending)
+            confirm_start(port, pending, timeout)
 
           [_, rest] ->
             IO.binwrite(:stdio, rest)
@@ -114,6 +114,9 @@ defmodule VpsDeploy.Lock do
 
       {^port, {:exit_status, code}} ->
         Mix.raise("Lost deploy lock (exit #{code}); verify service state before retrying")
+    after
+      timeout ->
+        Mix.raise("No response from the lock holder; verify service state before retrying")
     end
   end
 

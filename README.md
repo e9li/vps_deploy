@@ -13,7 +13,7 @@ Add `vps_deploy` to your list of dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:vps_deploy, "~> 0.1.11", only: :dev}
+    {:vps_deploy, "~> 0.1.12", only: :dev}
   ]
 end
 ```
@@ -339,6 +339,19 @@ are not responsible for problems caused by using this software. Tagged
 releases keep the license file they shipped with.
 
 ## Contributing
+
+### Testing
+
+Run `mix test --cover` locally. The suite uses temporary directories and local
+stand-ins for SSH, rsync and systemd. Install ShellCheck to lint the generated
+scripts during tests. Linux CI also exercises real `flock` contention.
+
+The optional **Run workflow** action in GitHub's CI workflow creates two
+deployments of a generated Phoenix app on a disposable Ubuntu runner. It
+exercises loopback SSH, rsync, sudoers, systemd, PostgreSQL migrations, readiness
+and repeat deployment. This job requires a GitHub-hosted VM and no VPS credentials.
+
+### Issues
 
 Please **open an issue** on the GitHub mirror:
 <https://github.com/e9li/vps_deploy/issues>.

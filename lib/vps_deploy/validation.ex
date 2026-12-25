@@ -41,7 +41,7 @@ defmodule VpsDeploy.Validation do
   # Resolve the nearest existing parent without creating anything (also used by dry-run).
   def destination_probe(dir) do
     """
-    target=#{VpsDeploy.shell_quote(dir)}
+    target=#{VpsDeploy.Shell.shell_quote(dir)}
     parent=$target
     suffix=''
     while [ ! -d "$parent" ]; do
@@ -64,6 +64,28 @@ defmodule VpsDeploy.Validation do
   def boolean!(nil, _, default), do: default
   def boolean!(value, _, _) when is_boolean(value), do: value
   def boolean!(_, field, _), do: raise("vps_deploy: :#{field} must be true or false")
+
+  def choice!(nil, _, [default | _]), do: default
+
+  def choice!(value, field, allowed) do
+    unless value in allowed, do: raise("vps_deploy: :#{field} must be one of #{inspect(allowed)}")
+    value
+  end
+
+  def seconds!(nil, _, default), do: default
+  def seconds!(n, _, _) when is_integer(n) and n > 0 and n <= 86_400, do: n
+
+  def seconds!(_, field, _),
+    do: raise("vps_deploy: :#{field} must be an integer from 1 to 86400 seconds")
+
+  def health_path!(nil), do: nil
+
+  def health_path!(path) do
+    unless is_binary(path) and not (path =~ ~r/\s|:\/\//),
+      do: raise("vps_deploy: :health_path must be a local HTTP path")
+
+    text!(path, :health_path)
+  end
 
   def patterns!(list, field) when is_list(list), do: Enum.map(list, &text!(&1, field))
   def patterns!(_, field), do: raise("vps_deploy: :#{field} must be a list of patterns")

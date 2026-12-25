@@ -11,8 +11,8 @@ defmodule VpsDeploy.Scripts.Setup do
   def ssh_args(user, host, script) do
     command = if user == "root", do: "bash", else: "sudo bash"
 
-    ["-t" | VpsDeploy.ssh_connect_args(user, host)] ++
-      ["#{command} -c #{VpsDeploy.shell_quote(script)}"]
+    ["-t" | VpsDeploy.Remote.ssh_connect_args(user, host)] ++
+      ["#{command} -c #{VpsDeploy.Shell.shell_quote(script)}"]
   end
 
   # Stage on the destination filesystem. Validate every file before replacing any.
@@ -20,7 +20,7 @@ defmodule VpsDeploy.Scripts.Setup do
     preparations =
       Enum.map_join(files, "\n", fn {path, prepare, _} ->
         """
-        target=#{VpsDeploy.shell_quote(path)}
+        target=#{VpsDeploy.Shell.shell_quote(path)}
         if [ -L "$target" ] || { [ -e "$target" ] && [ ! -f "$target" ]; }; then
           echo "Refusing symlink or non-file $target"; exit 1
         fi
