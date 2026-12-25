@@ -344,7 +344,10 @@ releases keep the license file they shipped with.
 
 Run `mix test --cover` locally. The suite uses temporary directories and local
 stand-ins for SSH, rsync and systemd. Install ShellCheck to lint the generated
-scripts during tests. Linux CI also exercises real `flock` contention.
+scripts during tests. Forgejo runs `.forgejo/workflows/verify.yml` on the
+`elixir-node` container for pushes and pull requests. It checks real `flock`
+contention, builds the docs and builds the Hex package locally. No tag or
+publishing credentials are required.
 
 The optional **Run workflow** action in GitHub's CI workflow creates two
 deployments of a generated Phoenix app on a disposable Ubuntu runner. It

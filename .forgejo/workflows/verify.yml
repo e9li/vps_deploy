@@ -1,0 +1,37 @@
+name: Verify
+on: [push, pull_request]
+
+jobs:
+  verify:
+    # Same container as e9li_ui: Elixir 1.20.5, OTP 29, Node 26, Hex and Rebar.
+    runs-on: elixir-node
+    timeout-minutes: 20
+    steps:
+      - name: Tool versions
+        run: |
+          elixir --version
+          node --version
+      - uses: actions/checkout@v4
+      - name: Hex and Rebar
+        run: |
+          mix local.hex --force --if-missing
+          mix local.rebar --force --if-missing
+      - name: Check Linux tools
+        run: |
+          if ! command -v shellcheck >/dev/null || ! command -v flock >/dev/null; then
+            if [ "$(id -u)" != 0 ] || ! command -v apt-get >/dev/null; then
+              echo "Install shellcheck and util-linux in the elixir-node image." >&2
+              exit 1
+            fi
+            apt-get update
+            apt-get install -y --no-install-recommends shellcheck util-linux
+          fi
+          shellcheck --version
+          flock --version
+      - run: mix deps.get
+      - run: mix format --check-formatted
+      - run: mix compile --warnings-as-errors
+      - run: shellcheck --severity=warning test/support/linux_smoke.sh
+      - run: mix test --cover --warnings-as-errors
+      - run: mix docs --warnings-as-errors
+      - run: mix hex.build
