@@ -64,13 +64,27 @@ defmodule VpsDeploy do
     install_assets = get(:install_assets) != false
     migrate_module = get(:migrate_module) || "#{Macro.camelize(app_name)}.Release"
     health_path = health_path_setting()
+    health_timeout = seconds(:health_timeout, 60)
+    health_interval = seconds(:health_interval, 2)
+    health_request_timeout = seconds(:health_request_timeout, 5)
+    lock_timeout = seconds(:lock_timeout, 30)
+
+    lock =
+      case get(:lock) do
+        nil -> :auto
+        mode when mode in [:auto, :required, false] -> mode
+        _ -> raise "vps_deploy: :lock must be :auto, :required or false"
+      end
 
     script_opts = [
       delete_mix_lock: delete_mix_lock,
       assets: assets,
       install_assets: install_assets,
       migrate_module: migrate_module,
-      health_path: health_path
+      health_path: health_path,
+      health_timeout: health_timeout,
+      health_interval: health_interval,
+      health_request_timeout: health_request_timeout
     ]
 
     remote_script =
@@ -90,6 +104,11 @@ defmodule VpsDeploy do
       install_assets: install_assets,
       migrate_module: migrate_module,
       health_path: health_path,
+      health_timeout: health_timeout,
+      health_interval: health_interval,
+      health_request_timeout: health_request_timeout,
+      lock: lock,
+      lock_timeout: lock_timeout,
       remote_script: remote_script
     }
   end
@@ -124,18 +143,7 @@ defmodule VpsDeploy do
   end
 
   def lock_command(deploy_dir) do
-    dir = shell_quote(refute_control_chars!(deploy_dir, :deploy_dir))
-    lock = shell_quote(Path.join(deploy_dir, ".deploy.lock"))
-
-    """
-    mkdir -p #{dir} || exit 1
-    if command -v flock >/dev/null 2>&1; then
-      flock -n #{lock} sh -c 'echo LOCKED; exec cat >/dev/null'
-    else
-      echo NOFLOCK
-      exec cat >/dev/null
-    fi
-    """
+    VpsDeploy.Lock.command(refute_control_chars!(deploy_dir, :deploy_dir), :auto, ":")
   end
 
   def overlay_config_source(existing, block) when is_binary(existing) and is_binary(block) do
@@ -162,8 +170,6 @@ defmodule VpsDeploy do
 
     migrate_module =
       Keyword.get(opts, :migrate_module) || "#{Macro.camelize(app_name)}.Release"
-
-    health_path = Keyword.get(opts, :health_path)
 
     q_dir = shell_quote(deploy_dir)
     q_svc = shell_quote(service_name)
@@ -207,11 +213,8 @@ defmodule VpsDeploy do
         ""
       end
 
-    http_health = http_health_block(health_path, q_env)
-
     """
     set -e
-    set -o pipefail 2>/dev/null || true
     cd #{q_dir}
 
     echo "Checking sudo access..."
@@ -219,11 +222,14 @@ defmodule VpsDeploy do
     sudo -n systemctl is-active --quiet #{q_svc} 2>/dev/null
     sudo_rc=$?
     set -e
-    if [ "$sudo_rc" -eq 1 ]; then
+    case "$sudo_rc" in
+      0|3|4) ;;
+      *)
         echo "ERROR: Passwordless sudo is not configured for this user."
         echo "Run 'mix deploy.setup' to configure it."
         exit 1
-    fi
+        ;;
+    esac
 
     #{env_check}#{mix_lock_block}echo "Fetching dependencies..."
     mix deps.get --only prod
@@ -236,32 +242,24 @@ defmodule VpsDeploy do
 
     stopped=0
     started=0
-    trap 'if [ "$stopped" -eq 1 ] && [ "$started" -eq 0 ]; then sudo -n systemctl start #{q_svc} || true; fi' EXIT
+    recover() {
+      if [ "$stopped" -eq 1 ] && [ "$started" -eq 0 ]; then sudo -n systemctl start #{q_svc} || true; fi
+    }
+    trap recover EXIT
 
     echo "Stopping service..."
     if sudo -n systemctl is-active --quiet #{q_svc}; then
         sudo -n systemctl stop #{q_svc}
         stopped=1
+    else
+        case $? in 3|4) ;; *) echo "ERROR: Cannot query service state"; exit 1 ;; esac
     fi
     #{migrate_block}
     echo "Starting service..."
     sudo -n systemctl start #{q_svc}
     started=1
 
-    echo "Checking service..."
-    n=0
-    while [ "$n" -lt 30 ]; do
-        if sudo -n systemctl is-active --quiet #{q_svc}; then
-            echo "Service is running!"
-            #{http_health}exit 0
-        fi
-        n=$((n + 1))
-        sleep 2
-    done
-
-    echo "ERROR: Service failed to start"
-    sudo -n systemctl status #{q_svc} --no-pager || true
-    exit 1
+    #{VpsDeploy.HealthCheck.script(service_name, deploy_dir, opts)}
     """
   end
 
@@ -485,25 +483,13 @@ defmodule VpsDeploy do
     |> Enum.reject(&is_nil/1)
   end
 
-  defp http_health_block(path, q_env) when is_binary(path) and path != "" do
-    path = if String.starts_with?(path, "/"), do: path, else: "/" <> path
-
-    """
-            echo "HTTP health check (#{path})..."
-            if [ ! -f #{q_env} ]; then
-                echo "Warning: .env not found, skipping HTTP health check"
-            else
-                PORT=$(set -a; . #{q_env}; set +a; printf '%s' "$PORT")
-                if [ -z "$PORT" ]; then
-                    echo "Warning: PORT not set in .env, skipping HTTP health check"
-                else
-                    curl -fsS --max-time 5 "http://127.0.0.1:${PORT}#{path}" >/dev/null
-                fi
-            fi
-    """
+  defp seconds(key, default) do
+    case get(key) do
+      nil -> default
+      n when is_integer(n) and n > 0 and n <= 86_400 -> n
+      _ -> raise "vps_deploy: :#{key} must be an integer from 1 to 86400 seconds"
+    end
   end
-
-  defp http_health_block(_, _), do: ""
 
   defp refute_control_chars!(value, field) do
     value = to_string(value)

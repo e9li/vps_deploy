@@ -12,16 +12,12 @@ defmodule Mix.Tasks.Deploy.Init do
   """
 
   use Mix.Task
+  alias Mix.Tasks.Deploy.CLI
 
   @impl Mix.Task
-  def run(_args) do
-    Mix.shell().info([
-      "\n",
-      IO.ANSI.green(),
-      "VPS Deploy - Configuration Setup",
-      IO.ANSI.reset(),
-      "\n"
-    ])
+  def run(args) do
+    CLI.parse_deploy_args!(args)
+    CLI.log_step("VPS Deploy - Configuration Setup")
 
     app_name = infer_app_name()
 
@@ -32,14 +28,8 @@ defmodule Mix.Tasks.Deploy.Init do
     deploy_dir = prompt("Deploy directory on server", "/home/#{vps_user}/www/#{app_name}")
     use_database = Mix.shell().yes?("  Use database (Ecto)?")
 
-    Mix.shell().info([
-      "\n",
-      IO.ANSI.yellow(),
-      "Default excludes:\n",
-      IO.ANSI.reset(),
-      Enum.map_join(VpsDeploy.default_excludes(), "\n", &"  - #{&1}"),
-      "\n"
-    ])
+    CLI.log_step("Default excludes:")
+    Mix.shell().info(Enum.map_join(VpsDeploy.default_excludes(), "\n", &"  - #{&1}"))
 
     extra_excludes =
       prompt("Additional excludes (comma-separated, or leave empty)", "")
@@ -54,7 +44,7 @@ defmodule Mix.Tasks.Deploy.Init do
         VpsDeploy.default_excludes() ++ extra_excludes
       end
 
-    Mix.shell().info(["\n", IO.ANSI.blue(), "==> ", IO.ANSI.reset(), "Configuration summary:\n"])
+    CLI.log_step("Configuration summary:")
     Mix.shell().info("  App name:       #{app_name}")
     Mix.shell().info("  Service name:   #{service_name}")
     Mix.shell().info("  VPS user:       #{vps_user}")
@@ -83,11 +73,7 @@ defmodule Mix.Tasks.Deploy.Init do
              excludes
            ) do
         :ok ->
-          Mix.shell().info([
-            IO.ANSI.green(),
-            "\n✓ Configuration written to config/config.exs",
-            IO.ANSI.reset()
-          ])
+          CLI.log_success("Configuration written to config/config.exs")
 
           Mix.shell().info("  You can now deploy with: mix deploy")
 
@@ -107,7 +93,7 @@ defmodule Mix.Tasks.Deploy.Init do
     answer = Mix.shell().prompt("  #{label}:") |> String.trim()
 
     if answer == "" do
-      Mix.shell().info([IO.ANSI.red(), "  This field is required.", IO.ANSI.reset()])
+      CLI.log_error("This field is required.")
       prompt(label, nil)
     else
       answer
@@ -153,12 +139,9 @@ defmodule Mix.Tasks.Deploy.Init do
 
       case VpsDeploy.overlay_config_source(existing, config_block) do
         :skipped ->
-          Mix.shell().info([
-            IO.ANSI.yellow(),
-            "\n  config/config.exs already contains :vps_deploy configuration.",
-            IO.ANSI.reset(),
-            "\n  Please update it manually or remove the existing block first.\n"
-          ])
+          CLI.log_warn(
+            "config/config.exs already contains :vps_deploy configuration. Please update it manually or remove the existing block first."
+          )
 
           :skipped
 

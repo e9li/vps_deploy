@@ -2,6 +2,13 @@
 
 All notable changes to this project are grouped by day.
 
+## 0.1.10 — 2026-12-25
+
+- Deploy and restart share a remote lock and retry HTTP readiness within a configurable deadline.
+- `deploy.check` now checks tools, permissions, storage and service state in one SSH session.
+- Reject unsupported CLI arguments consistently and avoid claiming default steps for custom scripts.
+- Upgrade: existing applications need no setup or config changes. Install util-linux `flock` for locking; `lock: :required` makes it mandatory.
+
 ## 2026-08-26
 
 ### Changed

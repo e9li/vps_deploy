@@ -25,17 +25,18 @@ defmodule Mix.Tasks.Deploy.Setup do
   """
 
   use Mix.Task
+  alias Mix.Tasks.Deploy.CLI
 
   @impl Mix.Task
   def run(args) do
     config = VpsDeploy.config()
 
-    {opts, _, invalid} =
-      OptionParser.parse(args, strict: [ssh_user: :string, unit: :boolean, enable: :boolean])
-
-    if invalid != [] do
-      Mix.raise("Invalid option: #{inspect(invalid)}")
-    end
+    opts =
+      CLI.parse_deploy_args!(args,
+        ssh_user: :string,
+        unit: :boolean,
+        enable: :boolean
+      )
 
     ssh_user = opts[:ssh_user] || prompt_ssh_user(config.vps_user)
     sudoers_file = "/etc/sudoers.d/#{config.service_name}"
@@ -44,9 +45,7 @@ defmodule Mix.Tasks.Deploy.Setup do
 
     Mix.shell().info([
       "\n",
-      IO.ANSI.yellow(),
       "This will configure passwordless sudo on #{config.vps_host}\n",
-      IO.ANSI.reset(),
       "  Deploy user:    #{config.vps_user}\n",
       "  Service name:   #{config.service_name}\n",
       "  SSH user:       #{ssh_user}\n",
@@ -84,20 +83,11 @@ defmodule Mix.Tasks.Deploy.Setup do
           setup_script
         end
 
-      Mix.shell().info([
-        IO.ANSI.blue(),
-        "==> ",
-        IO.ANSI.reset(),
-        "Configuring sudoers on the server..."
-      ])
+      CLI.log_step("Configuring sudoers on the server...")
 
       case run_ssh_setup(ssh_user, config.vps_host, setup_script) do
         :ok ->
-          Mix.shell().info([
-            IO.ANSI.green(),
-            "\n✓ Passwordless sudo configured! You can now run: mix deploy",
-            IO.ANSI.reset()
-          ])
+          CLI.log_success("Passwordless sudo configured! You can now run: mix deploy")
 
         {:error, exit_code} ->
           Mix.raise(

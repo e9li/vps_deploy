@@ -49,43 +49,31 @@ defmodule Mix.Tasks.Deploy do
   defp deploy(project_root, config) do
     CLI.log_success("Deploying #{config.app_name} to #{config.vps_user}@#{config.vps_host}")
 
-    Remote.with_lock(config, fn ->
+    VpsDeploy.Lock.run(config, config.remote_script, fn ->
       CLI.log_step("Syncing source code to server...")
       Remote.rsync!(project_root, config)
       CLI.log_success("Source synced")
 
       CLI.log_step("Building on server...")
-
-      Remote.ssh!(config, config.remote_script,
-        on_error: fn ->
-          Mix.shell().info([
-            IO.ANSI.red(),
-            "\nRemote build failed. Common causes:\n",
-            IO.ANSI.reset(),
-            "  - Sudo password required: run 'mix deploy.setup' to fix\n",
-            "  - Missing dependencies on the server\n",
-            "  - Systemd service not created yet\n",
-            "  - Service failed to become active after start\n"
-          ])
-        end
-      )
     end)
 
     CLI.log_success("Deployment complete!")
 
-    Mix.shell().info([
-      "\n",
-      IO.ANSI.yellow(),
-      "Useful commands:\n",
-      IO.ANSI.reset(),
-      "  mix deploy.status\n",
-      "  mix deploy.logs\n",
-      "  mix deploy.restart\n"
-    ])
+    Mix.shell().info(
+      IO.ANSI.format([
+        "\n",
+        :yellow,
+        "Useful commands:\n",
+        :reset,
+        "  mix deploy.status\n",
+        "  mix deploy.logs\n",
+        "  mix deploy.restart\n"
+      ])
+    )
   end
 
   defp dry_run(project_root, config) do
-    Mix.shell().info([IO.ANSI.yellow(), "Dry run — nothing will be changed.\n", IO.ANSI.reset()])
+    CLI.log_warn("Dry run — nothing will be changed.")
 
     print_plan(project_root, config)
     print_rsync_command(Remote.rsync_args(project_root, config))
@@ -155,17 +143,25 @@ defmodule Mix.Tasks.Deploy do
 
     CLI.log_step("Deploy plan")
 
-    [
-      {"App", config.app_name},
-      {"Service", config.service_name},
-      {"Source", "#{project_root}/"},
-      {"Dest", "#{config.vps_user}@#{config.vps_host}:#{config.deploy_dir}/"},
-      {"Excludes", Enum.join(config.excludes, " ")},
-      {"Database", database},
-      {"Assets", assets_label(config)},
-      {"Health check", config.health_path || "(none)"},
-      {"Remote script", script_source}
-    ]
+    steps =
+      if script_source == "default" do
+        [
+          {"Database", database},
+          {"Assets", assets_label(config)},
+          {"Health check", config.health_path || "(none)"}
+        ]
+      else
+        []
+      end
+
+    ([
+       {"App", config.app_name},
+       {"Service", config.service_name},
+       {"Source", "#{project_root}/"},
+       {"Dest", "#{config.vps_user}@#{config.vps_host}:#{config.deploy_dir}/"},
+       {"Excludes", Enum.join(config.excludes, " ")},
+       {"Remote script", script_source}
+     ] ++ steps)
     |> Enum.each(fn {label, value} ->
       Mix.shell().info("  #{String.pad_trailing(label <> ":", 15)}#{value}")
     end)
@@ -196,11 +192,13 @@ defmodule Mix.Tasks.Deploy do
     CLI.log_step("Remote script preview (not executed)")
     Mix.shell().info(rule)
 
-    Mix.shell().info([
-      IO.ANSI.light_black(),
-      String.trim_trailing(config.remote_script),
-      IO.ANSI.reset()
-    ])
+    Mix.shell().info(
+      IO.ANSI.format([
+        :light_black,
+        String.trim_trailing(config.remote_script),
+        :reset
+      ])
+    )
 
     Mix.shell().info(rule)
   end

@@ -13,7 +13,7 @@ Add `vps_deploy` to your list of dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:vps_deploy, "~> 0.1.9", only: :dev}
+    {:vps_deploy, "~> 0.1.10", only: :dev}
   ]
 end
 ```
@@ -93,6 +93,16 @@ config :vps_deploy,
 | `install_assets` | no | `true` | Set `false` to skip `esbuild.install` / `tailwind.install` (still runs `assets.deploy` unless `assets: false`) |
 | `migrate_module` | no | `{App}.Release` | Module used as `eval "Module.migrate"` |
 | `health_path` | no | unset | After systemd is active, `curl` this path on `127.0.0.1:$PORT` (skipped if `PORT` is missing) |
+| `health_timeout` | no | `60` | Total startup check budget in seconds |
+| `health_interval` | no | `2` | Seconds between failed checks |
+| `health_request_timeout` | no | `5` | Maximum seconds per HTTP request, capped by remaining budget |
+| `lock` | no | `:auto` | Warn if `flock` is missing; `:required` aborts, `false` disables locking |
+| `lock_timeout` | no | `30` | Seconds for the SSH lock handshake; contention fails immediately |
+
+Deploy and restart share one per-directory lock and readiness check. A failed SSH
+connection during sync prevents the build from starting. If SSH disconnects during
+a build, inspect `mix deploy.status` and `mix deploy.logs` before retrying.
+Use `mix deploy.check` for diagnostics; it opens one read-only SSH session.
 
 ### Environment Variable Overrides
 

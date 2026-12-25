@@ -2,19 +2,19 @@ defmodule Mix.Tasks.Deploy.CLI do
   @moduledoc false
 
   def log_step(msg) do
-    Mix.shell().info([IO.ANSI.blue(), "==> ", IO.ANSI.reset(), msg])
+    Mix.shell().info(IO.ANSI.format([:blue, "==> ", :reset, msg]))
   end
 
   def log_success(msg) do
-    Mix.shell().info([IO.ANSI.green(), "✓ ", msg, IO.ANSI.reset()])
+    Mix.shell().info(IO.ANSI.format([:green, "✓ ", msg, :reset]))
   end
 
   def log_warn(msg) do
-    Mix.shell().info([IO.ANSI.yellow(), "! ", msg, IO.ANSI.reset()])
+    Mix.shell().info(IO.ANSI.format([:yellow, "! ", msg, :reset]))
   end
 
   def log_error(msg) do
-    Mix.shell().info([IO.ANSI.red(), "✗ ", msg, IO.ANSI.reset()])
+    Mix.shell().info(IO.ANSI.format([:red, "✗ ", msg, :reset]))
   end
 
   def parse_deploy_args!(args, strict \\ []) do

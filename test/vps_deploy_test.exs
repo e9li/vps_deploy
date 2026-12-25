@@ -194,7 +194,8 @@ defmodule VpsDeployTest do
           health_path: "/health"
         )
 
-      assert script =~ "curl -fsS --max-time 5"
+      assert script =~ "curl -fsS --max-time \"$limit\""
+      assert script =~ "limit=5"
       assert script =~ "/health"
     end
   end
@@ -233,7 +234,7 @@ defmodule VpsDeployTest do
     test "falls back when flock is not installed" do
       cmd = VpsDeploy.lock_command("/home/deploy/www/my_app")
       assert cmd =~ "NOFLOCK"
-      assert cmd =~ "flock -n '/home/deploy/www/my_app/.deploy.lock'"
+      assert cmd =~ "flock -n -E 75 -o '/home/deploy/www/my_app/.deploy.lock'"
     end
   end
 
