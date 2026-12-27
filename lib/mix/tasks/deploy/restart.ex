@@ -5,6 +5,10 @@ defmodule Mix.Tasks.Deploy.Restart do
   Restarts the configured systemd service and waits until it is active.
 
       mix deploy.restart
+
+  This task shares the deployment lock and readiness checks with `mix deploy`.
+  If SSH disconnects, the restart may already be in progress. Check
+  `mix deploy.status` and `mix deploy.logs` before retrying.
   """
 
   use Mix.Task

@@ -165,6 +165,26 @@ defmodule VpsDeploy.TasksTest do
     end
   end
 
+  test "closed SSH input during authorization reports lock loss without exiting Mix", %{
+    dir: dir,
+    log: log
+  } do
+    # Close the read end before announcing the lock, but keep stdout open so
+    # RUN hits a broken pipe before the SSH exit status is available.
+    command(dir, "ssh", """
+    exec 0<&-
+    echo ssh >> "$log"
+    echo LOCKED
+    exec sleep 1
+    """)
+
+    assert_raise Mix.Error, ~r/Lost deploy lock/, fn ->
+      VpsDeploy.Remote.with_lock(VpsDeploy.config(), fn -> :ok end)
+    end
+
+    assert File.read!(log) == "ssh\n"
+  end
+
   test "SSH banner substrings do not authorize a sync", %{dir: dir} do
     command(dir, "ssh", "echo UNLOCKED; exit 1")
 

@@ -2,6 +2,12 @@
 
 All notable changes to this project are grouped by day.
 
+## 0.1.13 — 2026-12-27
+
+- Fixed a race in `mix deploy` and `mix deploy.restart`: if SSH closes its input just as Mix sends the start command, Mix now reports `Lost deploy lock` instead of crashing with `:epipe`. Neither task retries automatically.
+- Added a regression test that closes SSH input while keeping the connection open for output.
+- Upgrading from 0.1.12 requires no configuration changes or server setup.
+
 ## 0.1.12 — 2026-12-25
 
 - Split configuration, shell quoting, transfer arguments and generated scripts into focused modules. Preserved the public `VpsDeploy` helpers and configuration map.

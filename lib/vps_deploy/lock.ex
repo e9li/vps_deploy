@@ -49,8 +49,11 @@ defmodule VpsDeploy.Lock do
         [:binary, :exit_status, :hide, :stderr_to_stdout, args: args]
       )
 
+    timeout = Map.get(config, :lock_timeout, 30) * 1000
+    ref = Port.monitor(port)
+
     try do
-      deadline = System.monotonic_time(:millisecond) + Map.get(config, :lock_timeout, 30) * 1000
+      deadline = System.monotonic_time(:millisecond) + timeout
 
       case await_lock(port, "", deadline) do
         "NOFLOCK" when mode == :required ->
@@ -65,10 +68,11 @@ defmodule VpsDeploy.Lock do
 
       result = before_run.()
       authorize(port)
-      confirm_start(port, "", Map.get(config, :lock_timeout, 30) * 1000)
+      confirm_start(port, ref, "", timeout)
       result
     after
       send(port, {self(), :close})
+      Port.demonitor(ref, [:flush])
     end
   end
 
@@ -95,36 +99,47 @@ defmodule VpsDeploy.Lock do
   end
 
   defp authorize(port) do
+    # A broken pipe can signal :epipe asynchronously, even after command/2
+    # returns. Monitor the port instead of letting that exit kill the caller.
+    Process.unlink(port)
     Port.command(port, "RUN\n")
   rescue
     ArgumentError -> Mix.raise("Lost deploy lock during preparation; remote script not started")
   end
 
-  defp confirm_start(port, buffer, timeout) do
+  defp confirm_start(port, ref, buffer, timeout) do
     receive do
       {^port, {:data, data}} ->
         case String.split(buffer <> data, "VPS_DEPLOY_RUNNING\n", parts: 2) do
           [pending] ->
-            confirm_start(port, pending, timeout)
+            confirm_start(port, ref, pending, timeout)
 
           [_, rest] ->
             IO.binwrite(:stdio, rest)
-            stream(port)
+            stream(port, ref)
         end
 
       {^port, {:exit_status, code}} ->
         Mix.raise("Lost deploy lock (exit #{code}); verify service state before retrying")
+
+      {:DOWN, ^ref, :port, ^port, reason} ->
+        Mix.raise("Lost deploy lock (#{inspect(reason)}); verify service state before retrying")
     after
       timeout ->
         Mix.raise("No response from the lock holder; verify service state before retrying")
     end
   end
 
-  defp stream(port) do
+  defp stream(port, ref) do
     receive do
       {^port, {:data, data}} ->
         IO.binwrite(:stdio, data)
-        stream(port)
+        stream(port, ref)
+
+      {:DOWN, ^ref, :port, ^port, reason} ->
+        Mix.raise(
+          "SSH connection lost (#{inspect(reason)}). Check service state before retrying."
+        )
 
       {^port, {:exit_status, 0}} ->
         :ok

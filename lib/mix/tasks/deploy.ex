@@ -17,6 +17,13 @@ defmodule Mix.Tasks.Deploy do
   script it would run. It takes no deploy lock. Only `mix deploy` accepts this
   flag; the other deploy tasks reject it.
 
+  ## Lost deployment lock
+
+  The build starts in the SSH session that acquired the lock before rsync.
+  If Mix reports `Lost deploy lock`, it will not start another session to
+  retry the build. Check `mix deploy.status` and `mix deploy.logs` before
+  retrying, since the server may have received the start command.
+
   ## Configuration
 
   Run `mix deploy.init` to generate configuration, or add manually to `config/config.exs`:

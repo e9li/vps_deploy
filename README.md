@@ -13,7 +13,7 @@ Add `vps_deploy` to your list of dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:vps_deploy, "~> 0.1.12", only: :dev}
+    {:vps_deploy, "~> 0.1.13", only: :dev}
   ]
 end
 ```
@@ -44,12 +44,21 @@ This will ask you for:
 
 The configuration is written to your `config/config.exs`.
 
-### Upgrading existing applications
+### Upgrading to 0.1.13
 
-Keep your existing systemd unit, sudoers rules and deploy configuration. Update the
-dependency and run `mix deploy.check` and `mix deploy --dry-run` before the first
-deploy. There is no server migration. Existing custom scripts and the default
-`mix.lock` behavior are preserved.
+Version 0.1.13 fixes a crash when SSH disconnects as a deploy or restart begins.
+If you're upgrading from 0.1.12, keep your configuration, systemd unit and
+sudoers rules. You can skip `mix deploy.setup`.
+
+```bash
+mix deps.update vps_deploy
+mix deploy.check
+mix deploy --dry-run
+```
+
+The update preserves custom scripts and the default `mix.lock` behavior.
+If you're upgrading from 0.1.10 or earlier, review the destination checks
+introduced in 0.1.11 before your first deploy.
 
 Deployment uses `rsync --delete`. Use an absolute, dedicated application
 directory with simple path components (letters, numbers, `_`, `.`, `+`, `@`, `-`).
@@ -112,10 +121,16 @@ config :vps_deploy,
 | `lock` | no | `:auto` | Warn if `flock` is missing; `:required` aborts, `false` disables locking |
 | `lock_timeout` | no | `30` | Seconds for the SSH lock handshake; contention fails immediately |
 
-Deploy and restart share one per-directory lock and readiness check. A failed SSH
-connection during sync prevents the build from starting. If SSH disconnects during
-a build, inspect `mix deploy.status` and `mix deploy.logs` before retrying.
-Use `mix deploy.check` for diagnostics; it opens one read-only SSH session.
+### If SSH disconnects
+
+`mix deploy` and `mix deploy.restart` share a lock per deployment directory.
+If the SSH session holding the lock closes during rsync, the build cannot start.
+If the connection drops as the remote command starts, Mix may be unable to
+confirm whether the server received it. Neither task retries automatically.
+
+If you see `Lost deploy lock` or `SSH connection lost`, reconnect and check
+`mix deploy.status` and `mix deploy.logs`. Confirm the previous operation has
+finished before retrying.
 
 ### Environment Variable Overrides
 
@@ -236,9 +251,10 @@ Preview everything first with `mix deploy --dry-run` (see [Commands](#commands))
 
 This will:
 
-1. **rsync** your source code to the server (excluding configured paths)
-2. **SSH** into the server and run the build pipeline:
-   - Check passwordless sudo and, when `use_database` is on, that `.env` exists
+1. Open an SSH session, verify the destination and acquire the deployment lock when enabled and available.
+2. Sync your source code with rsync, excluding configured paths.
+3. Run the default build pipeline in the original SSH session:
+   - Check passwordless sudo and, when `use_database` or `require_env` is on, that `.env` is readable
    - `rm -f mix.lock`
    - `mix deps.get --only prod`
    - `MIX_ENV=prod mix esbuild.install`
