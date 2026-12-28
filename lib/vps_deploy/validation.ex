@@ -87,7 +87,15 @@ defmodule VpsDeploy.Validation do
     text!(path, :health_path)
   end
 
-  def patterns!(list, field) when is_list(list), do: Enum.map(list, &text!(&1, field))
+  def patterns!(list, field) when is_list(list) do
+    Enum.map(list, fn value ->
+      case text!(value, field) do
+        "!" -> raise "vps_deploy: :#{field} cannot contain ! because it clears rsync protections"
+        pattern -> pattern
+      end
+    end)
+  end
+
   def patterns!(_, field), do: raise("vps_deploy: :#{field} must be a list of patterns")
 
   def script!(nil), do: nil

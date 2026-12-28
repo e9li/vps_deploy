@@ -41,6 +41,7 @@ defmodule Mix.Tasks.Deploy.Init do
       |> String.split(",", trim: true)
       |> Enum.map(&String.trim/1)
       |> Enum.reject(&(&1 == ""))
+      |> VpsDeploy.Validation.patterns!(:extra_excludes)
 
     excludes =
       if extra_excludes == [] do
@@ -77,6 +78,13 @@ defmodule Mix.Tasks.Deploy.Init do
            ) do
         :ok ->
           CLI.log_success("Configuration written to config/config.exs")
+
+          Mix.shell().info("""
+          Manage deployment exclusions:
+            mix deploy.exclude
+            mix deploy.exclude add <pattern>
+            mix deploy.exclude remove <pattern>
+          """)
 
           Mix.shell().info("  You can now deploy with: mix deploy")
 

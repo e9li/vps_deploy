@@ -2,6 +2,13 @@
 
 All notable changes to this project are grouped by day.
 
+## 0.2.0 — 2026-12-28
+
+- **Breaking change:** `mix deploy` now previews changes and asks for confirmation in a terminal. Update scripts and CI to use `mix deploy --force` to skip the preview and prompt. Existing deployment safety checks still run.
+- Added a summary of new, modified and deleted entries, with highlighted deletions. `mix deploy --dry-run` remains preview-only. A failed or incomplete scan aborts the preview. First deployments can preview a missing destination without creating it.
+- Added `mix deploy.exclude [list]`, `add` and `remove` for local configuration edits. Manage files, folders and wildcard patterns in batches. Disable and restore individual defaults with `disabled_default_excludes` while retaining future defaults.
+- Protected exclusions cannot be removed. A standalone `!` is rejected because it resets rsync filters.
+
 ## 0.1.13 — 2026-12-27
 
 - Fixed a race in `mix deploy` and `mix deploy.restart`: if SSH closes its input just as Mix sends the start command, Mix now reports `Lost deploy lock` instead of crashing with `:epipe`. Neither task retries automatically.

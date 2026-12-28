@@ -1,5 +1,5 @@
 defmodule Mix.Tasks.Deploy do
-  @shortdoc "Deploys the application to the VPS via rsync + SSH"
+  @shortdoc "Previews changes and asks before deploying to the VPS"
 
   @moduledoc """
   Deploys the application to the configured VPS.
@@ -10,6 +10,12 @@ defmodule Mix.Tasks.Deploy do
 
       mix deploy
       mix deploy --dry-run
+      mix deploy --force
+
+  By default, review the file changes and confirm with `y` or `yes`. Enter
+  cancels. A terminal is required. Use `--force` for unattended deployments:
+  it skips the preview and prompt, keeping the normal deployment checks and lock.
+  A preview is a snapshot; files may change before the lock is acquired.
 
   `--dry-run` performs a preflight without changing anything: it prints the deploy
   plan and the exact rsync command, verifies SSH connectivity, lists the files
@@ -38,24 +44,56 @@ defmodule Mix.Tasks.Deploy do
   use Mix.Task
 
   alias Mix.Tasks.Deploy.CLI
-  alias VpsDeploy.Remote
+  alias VpsDeploy.{Preview, Remote}
 
   @impl Mix.Task
   def run(args) do
-    opts = CLI.parse_deploy_args!(args, dry_run: :boolean)
+    opts = CLI.parse_deploy_args!(args, dry_run: :boolean, force: :boolean)
+
+    if opts[:dry_run] && opts[:force],
+      do: Mix.raise("--dry-run and --force cannot be used together")
+
+    unless opts[:force] || opts[:dry_run] || interactive?() do
+      Mix.raise(
+        "Interactive confirmation is required. Use mix deploy --force for automation or mix deploy --dry-run to preview changes."
+      )
+    end
+
     config = VpsDeploy.config()
     project_root = File.cwd!()
 
     unless "_build" in config.excludes do
       CLI.log_warn(
-        "Custom excludes omit _build. rsync --delete may replace the live release. Consider extra_excludes."
+        "Exclusions omit _build. rsync --delete may replace the live release. Run mix deploy.exclude add _build."
       )
     end
 
-    if opts[:dry_run] do
-      dry_run(project_root, config)
-    else
+    cond do
+      opts[:force] -> deploy(project_root, config)
+      opts[:dry_run] -> preview(project_root, config, true)
+      true -> preview_and_confirm(project_root, config)
+    end
+  end
+
+  defp interactive? do
+    case :io.getopts() do
+      opts when is_list(opts) ->
+        # Older OTP releases only report terminal geometry.
+        Keyword.get_lazy(opts, :stdin, fn -> match?({:ok, _}, :io.columns()) end)
+
+      _ ->
+        false
+    end
+  end
+
+  @doc false
+  def preview_and_confirm(project_root, config) do
+    preview(project_root, config, false)
+
+    if CLI.confirm?("Proceed with deployment?") do
       deploy(project_root, config)
+    else
+      Mix.shell().info("Deployment cancelled. Nothing was changed.")
     end
   end
 
@@ -85,61 +123,68 @@ defmodule Mix.Tasks.Deploy do
     )
   end
 
-  defp dry_run(project_root, config) do
-    CLI.log_warn("Dry run — nothing will be changed.")
-
-    print_plan(project_root, config)
-    print_rsync_command(Remote.rsync_args(project_root, config))
-
-    Remote.find_executable!("ssh")
-    Remote.find_executable!("rsync")
+  defp preview(project_root, config, detailed?) do
+    if detailed?, do: CLI.log_warn("Dry run — nothing will be changed.")
+    print_plan(project_root, config, detailed?)
+    if detailed?, do: print_rsync_command(Remote.rsync_args(project_root, config))
 
     CLI.log_step("Checking SSH connectivity and destination...")
 
-    case Remote.ssh_capture(config, VpsDeploy.Validation.destination_probe(config.deploy_dir)) do
-      {:ok, _} ->
-        CLI.log_success("SSH login works (#{config.vps_user}@#{config.vps_host})")
+    destination = Preview.destination!(config)
+    CLI.log_success("SSH login works (#{config.vps_user}@#{config.vps_host})")
 
-      {:error, code, out} ->
-        CLI.log_error(
-          "Destination check failed for #{config.vps_user}@#{config.vps_host} (ssh exit #{code}): #{CLI.short(out)}"
-        )
+    if destination == :missing do
+      CLI.log_step("First deployment detected")
 
-        Mix.raise("mix deploy --dry-run aborted: SSH or destination check failed")
+      Mix.shell().info(
+        "  The deployment directory will be created during deployment. Previewing against an empty directory."
+      )
     end
 
     CLI.log_step("Files that would be transferred/deleted (rsync --dry-run)...")
 
-    rsync_ok? =
-      case Remote.run("rsync", Remote.rsync_args(project_root, config, dry_run: true)) do
-        {:ok, _} ->
-          CLI.log_success("rsync dry-run complete")
-          true
+    changes = Preview.scan!(project_root, config, destination)
+    print_changes(changes)
 
-        {:error, 24, _} ->
-          CLI.log_warn("Some files vanished during the scan (rsync exit 24)")
-          true
-
-        {:error, code, _} ->
-          CLI.log_error(
-            "rsync dry-run failed (exit #{code}). The deploy directory is created on the " <>
-              "first real deploy, so this can fail on a fresh server. " <>
-              "Run mix deploy.check for details."
-          )
-
-          false
-      end
-
-    print_script_preview(config)
-
-    if rsync_ok? do
+    if detailed? do
+      print_script_preview(config)
       CLI.log_success("Dry run complete — nothing was changed.")
-    else
-      Mix.raise("mix deploy --dry-run found problems (see above)")
     end
   end
 
-  defp print_plan(project_root, config) do
+  defp print_changes(changes) do
+    Enum.each(Map.get(changes, :details, []), &Mix.shell().info(&1))
+    groups = [new: {"New", "+"}, modified: {"Modified", "~"}, deleted: {"Deleted", "-"}]
+
+    for {key, {label, sign}} <- groups, paths = Map.get(changes, key, []), paths != [] do
+      Mix.shell().info("\n  #{label} (#{length(paths)})")
+
+      for path <- paths do
+        color = if key == :deleted, do: :red, else: :default_color
+        Mix.shell().info(IO.ANSI.format([color, "    #{sign} #{path}", :reset]))
+      end
+    end
+
+    CLI.log_step("Deployment summary")
+
+    for {key, {label, _}} <- groups do
+      Mix.shell().info("  #{label}: #{length(Map.get(changes, key, []))}")
+    end
+
+    if deleted = changes[:deleted] do
+      count = if length(deleted) == 1, do: "1 entry", else: "#{length(deleted)} entries"
+
+      Mix.shell().info(
+        IO.ANSI.format([
+          :red,
+          "! WARNING: #{count} would be deleted on the VPS.",
+          :reset
+        ])
+      )
+    end
+  end
+
+  defp print_plan(project_root, config, detailed?) do
     database =
       if config.use_database do
         "yes — migrations via #{config.migrate_module}.migrate"
@@ -154,7 +199,7 @@ defmodule Mix.Tasks.Deploy do
         "default"
       end
 
-    CLI.log_step("Deploy plan")
+    CLI.log_step(if detailed?, do: "Deploy plan", else: "Deployment preview")
 
     steps =
       if script_source == "default" do
@@ -172,7 +217,8 @@ defmodule Mix.Tasks.Deploy do
        {"Service", config.service_name},
        {"Source", "#{project_root}/"},
        {"Dest", "#{config.vps_user}@#{config.vps_host}:#{config.deploy_dir}/"},
-       {"Excludes", Enum.join(config.excludes, " ")},
+       {"Excludes",
+        if(detailed?, do: Enum.join(config.excludes, " "), else: length(config.excludes))},
        {"Remote script", script_source}
      ] ++ steps)
     |> Enum.each(fn {label, value} ->

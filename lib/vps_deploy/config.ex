@@ -2,7 +2,7 @@ defmodule VpsDeploy.Config do
   @moduledoc false
   alias VpsDeploy.{Rsync, Validation}
 
-  @options ~w(app_name service_name vps_user vps_host deploy_dir excludes extra_excludes
+  @options ~w(app_name service_name vps_user vps_host deploy_dir excludes extra_excludes disabled_default_excludes
     use_database require_env delete_mix_lock assets install_assets migrate_module
     health_path health_timeout health_interval health_request_timeout lock lock_timeout remote_script)a
 

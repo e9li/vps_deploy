@@ -13,7 +13,7 @@ Add `vps_deploy` to your list of dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:vps_deploy, "~> 0.1.13", only: :dev}
+    {:vps_deploy, "~> 0.2.0", only: :dev}
   ]
 end
 ```
@@ -44,11 +44,16 @@ This will ask you for:
 
 The configuration is written to your `config/config.exs`.
 
-### Upgrading to 0.1.13
+### Upgrading to 0.2.0
 
-Version 0.1.13 fixes a crash when SSH disconnects as a deploy or restart begins.
-If you're upgrading from 0.1.12, keep your configuration, systemd unit and
-sudoers rules. You can skip `mix deploy.setup`.
+**Breaking change for scripts and CI:** replace `mix deploy` with `mix deploy --force`
+for unattended deployments. Plain `mix deploy` now requires a terminal, shows a
+preview and asks for confirmation. Pressing Enter cancels. Piping `yes` into the
+command is unsupported.
+
+Update the version requirement in `mix.exs` as shown above. Keep your existing
+configuration, systemd unit and sudoers rules. Working installations can skip
+`mix deploy.setup`.
 
 ```bash
 mix deps.update vps_deploy
@@ -73,13 +78,19 @@ booleans in configuration, e.g. `false` rather than `"false"`.
 | `mix deploy.init` | Write `config :vps_deploy` interactively |
 | `mix deploy.setup` | Passwordless sudo for systemctl (optional systemd unit) |
 | `mix deploy.check` | Preflight SSH/sudo/Elixir/`.env` (no rsync, no build) |
+| `mix deploy.exclude [list]` | List active and disabled exclusions locally |
+| `mix deploy.exclude add <patterns...>` | Add files, directories or patterns, or restore defaults |
+| `mix deploy.exclude remove <patterns...>` | Remove exact patterns from the exclusion list |
 | `mix deploy --dry-run` | Preflight over SSH: plan, exact rsync command, files that would change, remote script preview |
-| `mix deploy` | rsync + remote build + restart |
+| `mix deploy` | Preview changes, then confirm before syncing, building and restarting |
+| `mix deploy --force` | Deploy immediately, skipping the preview and confirmation |
 | `mix deploy.status` | `systemctl status` |
 | `mix deploy.logs` | last 100 journal lines |
 | `mix deploy.restart` | `systemctl restart` and wait until active |
 
-`--dry-run` connects to the server (SSH check + `rsync --dry-run`) but changes nothing and takes no deploy lock. Only `mix deploy` accepts it; the other tasks reject the flag.
+`--dry-run` connects to the server, takes no deployment lock and exits without
+prompting or changing files. Only `mix deploy` accepts it. `--dry-run` and
+`--force` cannot be combined.
 
 ## Manual Configuration
 
@@ -109,6 +120,7 @@ config :vps_deploy,
 | `require_env` | no | `use_database` | Require `.env` even without migrations. Migrations always require it. Existing systemd units retain their own requirements. |
 | `excludes` | no | see defaults below | Files/dirs to exclude from rsync |
 | `extra_excludes` | no | `[]` | Append patterns to defaults or to custom `excludes` |
+| `disabled_default_excludes` | no | `[]` | Remove individual defaults while keeping future additions; ignored with a custom `excludes` base |
 | `remote_script` | no | Phoenix build script | Custom remote build script (never rewritten) |
 | `delete_mix_lock` | no | `true` | Set `false` to keep `mix.lock` on the server |
 | `assets` | no | `true` | `false` skips esbuild/tailwind/`assets.deploy`; `:detect` runs them only if those deps exist locally |
@@ -154,6 +166,69 @@ Setting `excludes` still replaces the default list. `.env`, `.deploy.lock`,
 `.releases` and `.vps_deploy` are always protected. Prefer `extra_excludes: ["node_modules"]`
 to retain protection for `_build` and uploaded files. Review custom exclusions
 carefully: unprotected files on the server can be replaced or deleted.
+
+## Managing deployment exclusions
+
+Run these commands from your project root. They work locally without SSH or rsync.
+
+```bash
+mix deploy.exclude                         # same as mix deploy.exclude list
+mix deploy.exclude add secrets.json
+mix deploy.exclude add backups/ priv/data/ "*.sqlite3"
+mix deploy.exclude add "private documents/" "/root-only.txt"
+mix deploy.exclude remove secrets.json "*.sqlite3"
+mix deploy.exclude remove docs             # disable a default after confirmation
+mix deploy.exclude add docs                # restore that default
+```
+
+`list` groups default, custom, disabled and protected patterns. The total counts
+unique active patterns. Additions and removals skip duplicates and missing
+entries. Removing a default or an entry in a custom `excludes` base asks once
+for confirmation. Enter cancels the whole batch.
+
+### Files, directories and wildcards
+
+- `backups/` matches directories named `backups` anywhere. `backups` also matches files.
+- `/backups/` matches only the directory at the project root.
+- Quote wildcards such as `"*.log"` so the shell passes the pattern intact.
+- Use `--` before a name starting with a dash, e.g. `mix deploy.exclude add -- -local`.
+- Paths can exist only on the server. Use the exact listed pattern to remove it,
+  including any leading or trailing slash. Other matching patterns still apply.
+
+### Configuration and safety
+
+The task edits the exclusion options in `config/config.exs`. For example:
+
+```elixir
+config :vps_deploy,
+  app_name: "my_app",
+  vps_host: "example.com",
+  extra_excludes: ["backups/", "priv/data/", "*.sqlite3"],
+  disabled_default_excludes: ["docs"]
+```
+
+New patterns go into `extra_excludes`. Disabling a default keeps the rest of
+the defaults, including future additions. An existing custom `excludes` list
+continues to replace defaults, even when you remove its last entry.
+
+For automatic edits, use one top-level `config :vps_deploy` block with literal
+lists of strings. For computed lists, multiple blocks or conflicting environment
+overrides, edit the configuration manually. `list` still shows the effective
+settings for the current Mix environment.
+
+`.env`, `.deploy.lock`, `.releases` and `.vps_deploy` are always protected.
+A batch that tries to remove one fails without writing. A standalone `!`
+is rejected because it clears rsync's filter list.
+
+**Removing a pattern can expose server files to replacement or deletion.**
+Review the preview carefully, especially for uploads, data and `_build`:
+
+```bash
+mix deploy.exclude add priv/data/ backups/ "*.sqlite3"
+mix deploy.exclude list
+mix deploy --dry-run
+mix deploy
+```
 
 ## Server Setup (first time)
 
@@ -247,9 +322,21 @@ deploy ALL=(root) NOPASSWD: /usr/bin/systemctl is-active --quiet my-app
 mix deploy
 ```
 
-Preview everything first with `mix deploy --dry-run` (see [Commands](#commands)).
+Review the destination and the new, modified and deleted entries. Counts include
+directories and metadata changes. Deletions are highlighted. Enter `y` or `yes`
+to deploy. Enter, `n` or end of input cancels. A failed preview stops the command.
 
-This will:
+For the first deployment, SSH validates the destination. If the directory is
+missing, rsync previews the source against an absent local directory. The real
+deployment creates the remote directory after confirmation. For existing
+destinations, rsync compares the source with the server.
+
+The preview is a snapshot. Files can change before deployment acquires the lock.
+Use `mix deploy --dry-run` for a detailed preview including the remote script.
+`mix deploy --force` skips preview and confirmation but retains normal destination
+validation, locking, build, migration and readiness checks.
+
+After confirmation or with `--force`, the default deployment will:
 
 1. Open an SSH session, verify the destination and acquire the deployment lock when enabled and available.
 2. Sync your source code with rsync, excluding configured paths.

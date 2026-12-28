@@ -17,6 +17,13 @@ defmodule Mix.Tasks.Deploy.CLI do
     Mix.shell().info(IO.ANSI.format([:red, "✗ ", msg, :reset]))
   end
 
+  def confirm?(message) do
+    case IO.gets("#{message} [y/N]: ") do
+      answer when is_binary(answer) -> String.downcase(String.trim(answer)) in ["y", "yes"]
+      _ -> false
+    end
+  end
+
   def parse_deploy_args!(args, strict \\ []) do
     {opts, rest, invalid} = OptionParser.parse(args, strict: strict)
 

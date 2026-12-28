@@ -76,12 +76,12 @@ EOF
   mix deploy.check
   mix deploy --dry-run
   test ! -e "$dest/mix.exs"
-  mix deploy
+  mix deploy --force
   mix deploy.restart
   mix deploy.status
   test -f "$dest/.env"
 done
-mix deploy
+mix deploy --force
 sudo -u postgres psql -d deploy_probe -c "SELECT count(*) FROM probes"
 curl -fsS http://127.0.0.1:4111/ >/dev/null
 curl -fsS http://127.0.0.1:4112/ >/dev/null

@@ -12,7 +12,10 @@ defmodule VpsDeploy do
         deploy_dir: "/home/deploy/www/my_app"
 
   `VPS_USER` and `VPS_HOST` override the corresponding options at runtime.
-  Preview the transfer and generated build script with `mix deploy --dry-run`.
+  Manage exclusions locally with `mix deploy.exclude`, `mix deploy.exclude add`
+  and `mix deploy.exclude remove`. `mix deploy` previews changes and asks for
+  confirmation. Use `mix deploy --dry-run` for a detailed preview only or
+  `mix deploy --force` for unattended deployments.
   """
   alias VpsDeploy.{Config, Lock, Remote, Rsync, Shell, Sudoers, Systemd, Validation}
   alias VpsDeploy.Scripts.{Deploy, Setup}

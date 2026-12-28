@@ -1,6 +1,6 @@
 defmodule VpsDeploy.Rsync do
   @moduledoc false
-  alias VpsDeploy.{Remote, Validation}
+  alias VpsDeploy.{Exclusions, Remote, Validation}
 
   @safety_excludes ~w(.env .deploy.lock .releases .vps_deploy)
   @default_excludes ~w(
@@ -12,15 +12,7 @@ defmodule VpsDeploy.Rsync do
   def default_excludes, do: @default_excludes
   def safety_excludes, do: @safety_excludes
 
-  def excludes(opts) do
-    base =
-      if is_nil(opts[:excludes]),
-        do: @default_excludes,
-        else: Validation.patterns!(opts.excludes, :excludes)
-
-    extra = Validation.patterns!(Map.get(opts, :extra_excludes, []), :extra_excludes)
-    merge_excludes(base ++ extra)
-  end
+  def excludes(opts), do: Exclusions.resolve(opts).active
 
   def merge_excludes(nil), do: merge_excludes(@default_excludes)
 

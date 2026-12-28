@@ -60,8 +60,10 @@ defmodule VpsDeploy.TasksTest do
   end
 
   test "first deployment syncs before building and restarts only its own service", %{log: log} do
-    {_, out} = with_io(fn -> Deploy.run([]) end)
+    {_, out} = with_io(fn -> Deploy.run(["--force"]) end)
     assert out =~ "Deployment complete!"
+    refute out =~ "Deployment preview"
+    refute File.read!(log) =~ "--dry-run"
 
     assert File.read!(log) =~
              ~r/ssh\nrsync .*--delete.*mix compile.*mix release --overwrite.*systemctl stop demo-app.*systemctl start demo-app/s
@@ -89,9 +91,85 @@ defmodule VpsDeploy.TasksTest do
   test "dry run lists changes without creating deployment storage", %{dir: dir, log: log} do
     {_, out} = with_io(fn -> Deploy.run(["--dry-run"]) end)
     assert out =~ "Remote script preview"
+    assert out =~ "First deployment detected"
+    refute out =~ "Proceed with deployment?"
     assert File.read!(log) =~ "--dry-run --itemize-changes"
     refute File.exists?("#{dir}/app")
     refute File.read!(log) =~ "mix compile"
+  end
+
+  test "interactive preview highlights deletions and cancels by default", %{dir: dir, log: log} do
+    File.mkdir!("#{dir}/app")
+
+    command(dir, "rsync", """
+    echo "rsync $*" >> "$log"
+    echo '<f+++++++++ new file.txt'
+    echo '<f.st...... modified.txt'
+    echo '*deleting   old.txt'
+    """)
+
+    for answer <- ["", "\n", "n\n", "no\n", "other\n"] do
+      {_, out} = with_io(answer, fn -> Deploy.preview_and_confirm(dir, VpsDeploy.config()) end)
+      assert out =~ "Deployment preview"
+      assert out =~ "+ new file.txt"
+      assert out =~ "~ modified.txt"
+      assert out =~ "- old.txt"
+      assert out =~ "Deleted: 1"
+      assert out =~ "WARNING: 1 entry would be deleted"
+      assert out =~ "Deployment cancelled"
+      refute out =~ "Remote script preview"
+      refute out =~ "First deployment"
+    end
+
+    assert File.read!(log) =~ "demo@fixture.invalid:#{dir}/app/"
+    refute File.read!(log) =~ "mix compile"
+    refute File.exists?("#{dir}/app/.deploy.lock")
+  end
+
+  test "confirmation starts a separate locked deployment after preview", %{dir: dir, log: log} do
+    {_, out} = with_io("YES\n", fn -> Deploy.preview_and_confirm(dir, VpsDeploy.config()) end)
+    assert out =~ "First deployment detected"
+    assert out =~ "Deployment complete!"
+
+    assert File.read!(log) =~
+             ~r/ssh\nrsync .*--dry-run.*\nssh\nrsync .*demo@fixture.invalid:.*mix compile/s
+  end
+
+  test "non-interactive and conflicting requests fail before SSH", %{log: log} do
+    with_io("y\n", fn ->
+      assert_raise Mix.Error, ~r/Interactive confirmation/, fn -> Deploy.run([]) end
+
+      assert_raise Mix.Error, ~r/cannot be used together/, fn ->
+        Deploy.run(~w(--force --dry-run))
+      end
+    end)
+
+    refute File.exists?(log)
+  end
+
+  test "unusable destinations and incomplete scans cannot authorize deployment", %{
+    dir: dir,
+    log: log
+  } do
+    File.write!("#{dir}/app", "not a directory")
+
+    with_io("y\n", fn ->
+      assert_raise Mix.Error, ~r/Invalid deployment directory/, fn ->
+        Deploy.preview_and_confirm(dir, VpsDeploy.config())
+      end
+    end)
+
+    refute File.read!(log) =~ "rsync"
+    File.rm!("#{dir}/app")
+    command(dir, "rsync", "exit 24")
+
+    with_io("y\n", fn ->
+      assert_raise Mix.Error, ~r/exit 24/, fn ->
+        Deploy.preview_and_confirm(dir, VpsDeploy.config())
+      end
+    end)
+
+    refute File.exists?("#{dir}/app")
   end
 
   test "custom script is preserved including quotes and newlines", %{dir: dir} do
@@ -101,7 +179,7 @@ defmodule VpsDeploy.TasksTest do
     {_, out} = with_io(fn -> Deploy.run(["--dry-run"]) end)
     refute out =~ "Database:"
     refute File.exists?("#{dir}/result")
-    with_io(fn -> Deploy.run([]) end)
+    with_io(fn -> Deploy.run(["--force"]) end)
     assert File.read!("#{dir}/result") == "it's ready"
   end
 
@@ -110,7 +188,7 @@ defmodule VpsDeploy.TasksTest do
 
     {_, out} =
       with_io(fn ->
-        assert_raise Mix.Error, ~r/exit code 23/, fn -> Deploy.run([]) end
+        assert_raise Mix.Error, ~r/exit code 23/, fn -> Deploy.run(["--force"]) end
         assert_raise Mix.Error, ~r/found problems/, fn -> Deploy.run(["--dry-run"]) end
       end)
 
@@ -149,8 +227,8 @@ defmodule VpsDeploy.TasksTest do
     command(dir, "flock", "exit 75")
 
     with_io(fn ->
-      for task <- [Deploy, Deploy.Restart] do
-        assert_raise Mix.Error, ~r/Another deploy/, fn -> task.run([]) end
+      for {task, args} <- [{Deploy, ["--force"]}, {Deploy.Restart, []}] do
+        assert_raise Mix.Error, ~r/Another deploy/, fn -> task.run(args) end
       end
     end)
 
@@ -214,7 +292,7 @@ defmodule VpsDeploy.TasksTest do
 
   test "remote failure is propagated" do
     Application.put_env(:vps_deploy, :remote_script, "exit 27")
-    with_io(fn -> assert_raise Mix.Error, ~r/exit 27/, fn -> Deploy.run([]) end end)
+    with_io(fn -> assert_raise Mix.Error, ~r/exit 27/, fn -> Deploy.run(["--force"]) end end)
   end
 
   test "init writes additive config once and skips a second initialization", %{dir: dir} do
@@ -247,6 +325,7 @@ defmodule VpsDeploy.TasksTest do
   test "non-deploy tasks reject dry-run before any effects", %{log: log} do
     for task <- [
           Deploy.Init,
+          Deploy.Exclude,
           Deploy.Setup,
           Deploy.Check,
           Deploy.Logs,
